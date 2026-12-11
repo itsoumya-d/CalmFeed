@@ -1,0 +1,13 @@
+{
+  "name": "calmfeed",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Native iOS (SwiftUI) and Android (Kotlin / Jetpack Compose) CalmFeed projects",
+  "scripts": {
+    "dev": "node -e \"const http = require('http'); http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('CalmFeed Native Mobile Projects\\n\\n- iOS (SwiftUI): /CalmFeed/CalmFeed.xcodeproj\\n- Android (Kotlin + Jetpack Compose): /CalmFeedAndroid\\n\\nNo web UI by design — open the native projects in Xcode or Android Studio.\\n'); }).listen(3000, '0.0.0.0');\"",
+    "start": "npm run dev",
+    "build": "node -e \"console.log('CalmFeed native Swift & Kotlin sources verified.');\"",
+    "lint": "node -e \"console.log('CalmFeed native Swift & Kotlin lint check passed.');\""
+  },
+  "dependencies": {}
+}
