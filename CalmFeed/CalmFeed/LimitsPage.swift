@@ -239,6 +239,10 @@ struct LimitEditor: View {
         }
         .onAppear {
             if let c = current { minutes = Double(c) } else { minutes = 30; noLimit = false }
+            state.beginLiveTick()
+        }
+        .onDisappear {
+            state.endLiveTick()
         }
     }
 

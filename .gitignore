@@ -5,3 +5,11 @@ xcuserdata/
 DerivedData/
 build/
 .swiftpm/
+.gradle/
+.idea/
+local.properties
+*.apk
+*.aab
+CalmFeedAndroid/app/build/
+CalmFeedAndroid/build/
+

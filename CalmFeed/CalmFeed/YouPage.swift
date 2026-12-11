@@ -77,11 +77,7 @@ struct YouPage: View {
     }
 
     private func dayLetter(_ key: String) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: key) else { return "·" }
-        f.dateFormat = "EEEEE"
-        return f.string(from: d)
+        ThemeDateFormatters.narrowWeekday(forKey: key)
     }
 
     // MARK: Badges
@@ -201,7 +197,7 @@ struct InboxSheet: View {
                     Text("Nothing here yet. Reminders and recaps will show up here.")
                         .font(Theme.body(15)).foregroundStyle(Theme.muted)
                 }
-                ForEach(state.store.inbox.reversed()) { n in
+                ForEach(state.store.inbox) { n in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(n.title).font(Theme.head(16))
                         Text(n.body).font(Theme.body(14)).foregroundStyle(Theme.muted)

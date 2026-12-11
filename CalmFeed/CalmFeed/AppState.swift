@@ -24,18 +24,25 @@ final class AppState: ObservableObject {
     static let nagHours = [1, 6, 12, 24]
     static let raiseSentence = "I am choosing to spend more of my day scrolling."
 
-    @Published var store: Store { didSet { save() } }
+    private static let encoder = JSONEncoder()
+    private static let decoder = JSONDecoder()
+    private static let saveQueue = DispatchQueue(label: "app.craftanything.calmfeed.save", qos: .utility)
+
+    @Published var store: Store
     @Published var now = Date()
     @Published var alert: AlertItem?
     @Published var activeFeed: Platform?
     @Published var shieldedApp: Platform?
 
     private var timer: AnyCancellable?
+    private var saveCancellable: AnyCancellable?
     private var lastProtectTick = Date()
+    private var lastPublishedMinute = -1
+    private var liveTickCount = 0
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.saveKey),
-           let s = try? JSONDecoder().decode(Store.self, from: data) {
+           let s = try? Self.decoder.decode(Store.self, from: data) {
             store = s
         } else {
             store = Store()
@@ -48,15 +55,46 @@ final class AppState: ObservableObject {
             store.onboarded = false; store.onboardingStep = n
         }
         rollDay()
+        lastPublishedMinute = Self.minuteOfDay(for: now)
+
+        saveCancellable = $store
+            .dropFirst()
+            .removeDuplicates()
+            .debounce(for: .milliseconds(300), scheduler: Self.saveQueue)
+            .sink { snapshot in
+                Self.persist(snapshot)
+            }
+
         timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
             .sink { [weak self] d in self?.tick(d) }
     }
 
-    private func save() {
-        if let data = try? JSONEncoder().encode(store) {
-            UserDefaults.standard.set(data, forKey: Self.saveKey)
+    deinit {
+        timer?.cancel()
+        saveCancellable?.cancel()
+    }
+
+    private static func persist(_ snapshot: Store) {
+        if let data = try? encoder.encode(snapshot) {
+            UserDefaults.standard.set(data, forKey: saveKey)
         }
     }
+
+    /// Immediately writes the current store to UserDefaults (used on backgrounding and major state resets).
+    func saveNow() {
+        let snapshot = store
+        Self.saveQueue.async {
+            Self.persist(snapshot)
+        }
+    }
+
+    /// Reconciles clock and protected time immediately when returning to the foreground.
+    func refreshOnForeground() {
+        tick(Date(), forcePublish: true)
+    }
+
+    func beginLiveTick() { liveTickCount += 1 }
+    func endLiveTick() { liveTickCount = max(0, liveTickCount - 1) }
 
     // MARK: Clock
 
@@ -65,21 +103,38 @@ final class AppState: ObservableObject {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
-    var minuteOfDay: Int {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+    private static func minuteOfDay(for d: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
         return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
 
-    private func tick(_ d: Date) {
-        now = d
-        rollDay()
-        if let until = store.postModeUntil, d >= until { endPostMode(timeUp: true) }
+    var minuteOfDay: Int { Self.minuteOfDay(for: now) }
+
+    private var needsSecondTick: Bool {
+        activeFeed != nil || focusActive || postModeActive || liveTickCount > 0
+    }
+
+    private func tick(_ d: Date, forcePublish: Bool = false) {
+        let currentMinute = Self.minuteOfDay(for: d)
+        let shouldPublishNow = forcePublish || needsSecondTick || currentMinute != lastPublishedMinute
+        if shouldPublishNow {
+            now = d
+            lastPublishedMinute = currentMinute
+        }
+
+        rollDay(at: d)
+        if let until = store.postModeUntil, d >= until {
+            now = d
+            endPostMode(timeUp: true)
+        }
         if let f = store.focusUntil, d >= f {
+            now = d
             store.focusUntil = nil; store.focusStart = nil
             note("Focus done", "Nice work. Your focus session is over.")
             alert = AlertItem(title: "Focus done", message: "You stayed with it. Your apps are back to normal.")
         }
         if let dt = store.downtimeUntil, d >= dt {
+            now = d
             store.downtimeUntil = nil
             note("Downtime over", "Downtime has ended.")
         }
@@ -89,18 +144,18 @@ final class AppState: ObservableObject {
                 alert = AlertItem(title: "That's today's time", message: "You've used your \(lim) minutes for \(feed.name). It resets at midnight.")
             }
         }
-        checkNags()
-        if d.timeIntervalSince(lastProtectTick) >= 15 { addProtected() }
+        checkNags(at: d)
+        if d.timeIntervalSince(lastProtectTick) >= 15 { addProtected(at: d) }
     }
 
-    private func addProtected() {
-        let gap = Int(now.timeIntervalSince(lastProtectTick))
-        lastProtectTick = now
+    private func addProtected(at d: Date) {
+        let gap = Int(d.timeIntervalSince(lastProtectTick))
+        lastProtectTick = d
         if store.shieldOn && gap > 0 { store.protectedSeconds += min(gap, 3600) }
     }
 
-    private func rollDay() {
-        let today = Self.key(for: now)
+    private func rollDay(at d: Date = Date()) {
+        let today = Self.key(for: d)
         if store.dayKey.isEmpty { store.dayKey = today; return }
         guard store.dayKey != today else { return }
         if store.onboarded {
@@ -130,7 +185,7 @@ final class AppState: ObservableObject {
         if store.inbox.count > 60 { store.inbox.removeLast(store.inbox.count - 60) }
     }
 
-    var lockedDays: Int { store.history.filter { $0.score >= 90 }.count }
+    var lockedDays: Int { store.history.reduce(0) { $0 + ($1.score >= 90 ? 1 : 0) } }
     var protectedMinutes: Int { store.protectedSeconds / 60 }
 
     func progress(for b: BadgeDef) -> Int {
@@ -142,7 +197,7 @@ final class AppState: ObservableObject {
         }
     }
     func earned(_ b: BadgeDef) -> Bool { progress(for: b) >= b.goal }
-    var earnedCount: Int { BadgeDef.all.filter(earned).count }
+    var earnedCount: Int { BadgeDef.all.reduce(0) { $0 + (earned($1) ? 1 : 0) } }
 
     /// Minutes kept back since setup, against the hours a day given during setup.
     var reclaimedMinutes: Int {
@@ -153,11 +208,13 @@ final class AppState: ObservableObject {
     }
 
     var last7: [DayRecord] {
+        let byDay = Dictionary(store.history.map { ($0.day, $0) }, uniquingKeysWith: { _, latest in latest })
         var out: [DayRecord] = []
+        out.reserveCapacity(7)
         for back in (1...6).reversed() {
             let d = Calendar.current.date(byAdding: .day, value: -back, to: now) ?? now
             let k = Self.key(for: d)
-            out.append(store.history.last { $0.day == k } ?? DayRecord(day: k, score: -1, minutes: 0, protectedMinutes: 0))
+            out.append(byDay[k] ?? DayRecord(day: k, score: -1, minutes: 0, protectedMinutes: 0))
         }
         out.append(DayRecord(day: store.dayKey, score: lockedInPercent, minutes: usedTodayMinutes, protectedMinutes: protectedMinutes))
         return out
@@ -197,19 +254,20 @@ final class AppState: ObservableObject {
     var sleepPhase: SleepPhase {
         guard store.sleepEnabled else { return .none }
         let m = minuteOfDay
-        let bed = store.bedtime
+        let bed = ((store.bedtime % 1440) + 1440) % 1440
+        let wake = ((store.wake % 1440) + 1440) % 1440
         let windStart = (bed - store.windDown + 1440) % 1440
         func inRange(_ a: Int, _ b: Int) -> Bool { a <= b ? (m >= a && m < b) : (m >= a || m < b) }
         let startedToday = store.dayStartedAt.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false
         // Morning: from wake (or "Start my day") for the morning-lock length, never past 11:00.
-        if m < Self.safetyCutoff && m < bed {
+        if m < Self.safetyCutoff && (bed <= wake || m < bed) {
             if let s = store.dayStartedAt, startedToday {
                 if now < s.addingTimeInterval(Double(store.morningLock * 60)) { return .morning }
-            } else if inRange(store.wake, min(store.wake + store.morningLock, Self.safetyCutoff)) {
+            } else if inRange(wake, min(wake + store.morningLock, Self.safetyCutoff)) {
                 return .morning
             }
         }
-        if inRange(bed, store.wake) && !(startedToday && m < store.wake) { return .asleep }
+        if inRange(bed, wake) && !(startedToday && m < wake) { return .asleep }
         if inRange(windStart, bed) && store.windDownSkippedDay != store.dayKey { return .windDown }
         return .none
     }
@@ -271,9 +329,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func checkNags() {
+    private func checkNags(at d: Date = Date()) {
         guard let since = store.unblockedSince, !store.shieldOn, store.notifyNags else { return }
-        let hours = Int(now.timeIntervalSince(since) / 3600)
+        let hours = Int(d.timeIntervalSince(since) / 3600)
         for h in Self.nagHours where hours >= h && !store.nagsShown.contains(h) {
             store.nagsShown.append(h)
             let text: String
@@ -359,7 +417,7 @@ final class AppState: ObservableObject {
 
     func setToggle(_ p: Platform, _ t: FeedToggle, _ on: Bool) {
         if !on && store.hardMode { blockedByHardMode(); return }
-        var list = store.feedOn[p.rawValue] ?? FeedToggle.defaults.filter { p.toggles.contains($0) }.map(\.rawValue)
+        var list = store.feedOn[p.rawValue] ?? Platform.defaultToggleRawValues[p] ?? []
         list.removeAll { $0 == t.rawValue }
         if on { list.append(t.rawValue) }
         store.feedOn[p.rawValue] = list
@@ -379,6 +437,7 @@ final class AppState: ObservableObject {
             }
         }
         note("Welcome to CalmFeed", "Your shield is on. Tap an app on Home to try it out.")
+        saveNow()
     }
 
     /// "Set up again": runs setup once more, keeps badges and history, ends Post Mode.
@@ -387,11 +446,13 @@ final class AppState: ObservableObject {
         store.onboarded = false
         store.onboardingStep = 0
         store.signatureDone = false
+        saveNow()
     }
 
     func clearAll() {
         store = Store()
         store.dayKey = Self.key(for: now)
+        saveNow()
     }
 
     /// Two-finger hold in Settings: turns protection off.
@@ -403,6 +464,7 @@ final class AppState: ObservableObject {
         store.focusUntil = nil
         store.downtimeUntil = nil
         deduct("Turned CalmFeed off", 20)
+        saveNow()
     }
 
     static func makeCode() -> String {

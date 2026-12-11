@@ -1,0 +1,5 @@
+{
+  "name": "CalmFeed",
+  "description": "CalmFeed — native iOS (SwiftUI) and Android (Kotlin / Jetpack Compose) app for calmer social feeds, daily limits, Focus sessions, Sleep schedules, Family controls, and Hard Mode.",
+  "requestFramePermissions": []
+}

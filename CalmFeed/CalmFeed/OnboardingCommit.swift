@@ -123,6 +123,7 @@ struct ContractPage: View {
     @EnvironmentObject var state: AppState
     let next: () -> Void
     @State private var lines: [[CGPoint]] = []
+    @State private var isDrawing = false
     @State private var held = false
 
     var body: some View {
@@ -154,12 +155,19 @@ struct ContractPage: View {
             .frame(height: 140)
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
-                    if v.translation == .zero || lines.isEmpty { lines.append([v.location]) }
-                    else { lines[lines.count - 1].append(v.location) }
+                    if !isDrawing || lines.isEmpty {
+                        isDrawing = true
+                        lines.append([v.location])
+                    } else {
+                        lines[lines.count - 1].append(v.location)
+                    }
                 }
-                .onEnded { _ in state.store.signatureDone = !lines.isEmpty })
+                .onEnded { _ in
+                    isDrawing = false
+                    state.store.signatureDone = !lines.isEmpty
+                })
             if !lines.isEmpty {
-                Button("Clear signature") { lines = []; state.store.signatureDone = false; held = false }
+                Button("Clear signature") { lines = []; isDrawing = false; state.store.signatureDone = false; held = false }
                     .buttonStyle(GhostButton())
             }
             if state.store.signatureDone {
@@ -264,41 +272,13 @@ struct PaywallPage: View {
     }
 }
 
-// MARK: - Widget, building, try it
-
-struct WidgetPage: View {
-    let next: () -> Void
-    @State private var step = 0
-    private let steps = [
-        ("hand.tap.fill", "Touch and hold an empty spot on your Home Screen"),
-        ("plus.circle.fill", "Tap the + button in the top corner"),
-        ("magnifyingglass", "Search for CalmFeed"),
-        ("square.grid.2x2.fill", "Pick the ring widget and tap Add")
-    ]
-    var body: some View {
-        OBPage {
-            OBTitle(text: "Add the widget.", sub: "See how locked in you are every time you unlock your phone.")
-            Text("STEP \(step + 1) OF 4").font(Theme.caps(13)).foregroundStyle(Theme.accent)
-            Image(systemName: steps[step].0).font(.system(size: 80)).foregroundStyle(Theme.accent)
-                .frame(maxWidth: .infinity).padding(.vertical, 24)
-                .id(step).transition(.scale.combined(with: .opacity))
-            Text(steps[step].1).font(Theme.head(20)).frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
-        } footer: {
-            Button(step < 3 ? "Next step" : "Done") {
-                if step < 3 { withAnimation { step += 1 } } else { next() }
-            }.buttonStyle(PrimaryButton())
-            Button("Skip", action: next).buttonStyle(GhostButton())
-        }
-    }
-}
+// MARK: - Building, try it
 
 struct BuildingPage: View {
     @EnvironmentObject var state: AppState
     let next: () -> Void
     @State private var progress = 0.0
     private let tasks = ["Locking your apps", "Cleaning your feeds", "Setting your limits", "Preparing your sleep plan"]
-    private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 28) {
@@ -323,10 +303,16 @@ struct BuildingPage: View {
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
-        .onReceive(timer) { _ in
-            guard progress < 1 else { return }
-            progress = min(1, progress + 0.012)
-            if progress >= 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { next() } }
+        .task {
+            while !Task.isCancelled && progress < 1 {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled else { return }
+                progress = min(1, progress + 0.015)
+            }
+            guard !Task.isCancelled else { return }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            next()
         }
     }
 }

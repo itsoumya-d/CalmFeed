@@ -1,10 +1,16 @@
-# CalmFeed (iOS, SwiftUI)
+# CalmFeed (Native iOS SwiftUI + Android Kotlin Jetpack Compose)
 
-CalmFeed is our own native iPhone rebuild of the *behaviour* of Social Lite v3.1.5 (an app that calms social media).
-It uses its own name, wording and colours, and copies no logos, photos or long text from the original.
-It replaces the earlier Rust/egui prototype in `app/src` (kept only because files can't be deleted here; don't use it).
+CalmFeed is a native mobile app that calms social media—available in both **Swift (SwiftUI)** for iOS and **Kotlin (Jetpack Compose)** for Android.
+It uses its own name, wording, neutral app tiles, and colours, and copies no logos, photos, or long text from any third party.
+
+## Project layout
+
+- `CalmFeed/` — Native iOS app written in **Swift / SwiftUI** (Xcode 15+, iOS 17+).
+- `CalmFeedAndroid/` — Native Android app written in **Kotlin / Jetpack Compose** (Android Studio, AGP 8.7, Kotlin 2.1, minSdk 26, targetSdk 35).
 
 ## Build
+
+### iOS (Swift / SwiftUI)
 
 Needs Xcode 15+ and iOS 17.
 
@@ -15,9 +21,21 @@ xcodebuild -project CalmFeed.xcodeproj -scheme CalmFeed \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-You can also open `CalmFeed.xcodeproj` in Xcode and press Run. Every `.swift` file in `CalmFeed/CalmFeed/` is compiled automatically.
+You can also open `CalmFeed/CalmFeed.xcodeproj` in Xcode and press Run. Every `.swift` file in `CalmFeed/CalmFeed/` is compiled automatically.
 
-## Launch flags (Scheme → Arguments)
+### Android (Kotlin / Jetpack Compose)
+
+Open `CalmFeedAndroid/` in Android Studio (or run Gradle with JDK 17+):
+
+```sh
+cd CalmFeedAndroid
+gradle assembleDebug
+gradle testDebugUnitTest
+```
+
+## Launch flags
+
+### iOS (Scheme → Arguments)
 
 | Flag | Effect |
 |---|---|
@@ -28,50 +46,32 @@ You can also open `CalmFeed.xcodeproj` in Xcode and press Run. Every `.swift` fi
 | `--tab home\|feeds\|limits\|sleep\|you` | Open the main app on that tab |
 | `--open settings\|inbox` | Open the You tab with that sheet showing |
 
-## What's in it
+### Android (Intent Extras)
 
-- **Setup flow:** the story pages and three numbered "evidence" pages (you can skip them), three swipeable quote cards (our own words), who it's for (me, family or a child with a parent code), goals, hours a day, time lost, "with that time you could…" (a mountain climb, laps in orbit, a painted chapel ceiling, cycling to the Moon, each worked out from your hours), the apps to calm, the features, sleep times, connecting Screen Time, a 3-step practice of Apple's app picker, a practice step for moving the real apps off the home screen, Hard Mode, a signed contract with a hold-to-commit button, plans with a free option, "Building your setup…", then a first try. The picker and home-screen steps are practice copies only: nothing on the real phone changes.
-- **Tour after setup:** a five-stop spotlight over the bottom bar (Home, Feeds, Limits, Sleep, You) with Next / Skip tour, then a "try an app" card on Home. The original has a post-setup tutorial (named in its assets), but its screens are unknown; this tour and its wording are ours (`HomeTutorial.swift`).
-- **Home Screen widgets (preview only):** the setup's widget step now shows a pretend Home Screen with three widgets you can tap: a locked-in ring, an ad-blocker count (filters on across your apps), and a wide Downtime widget (your bedtime and wind-down, or "Locked until…" while downtime runs). "Show me how" walks through four steps to add the one you picked. Settings has the same widgets in a "Home Screen widgets" card. These are drawn inside the app; there is **no real WidgetKit extension**. The original's assets name ad-blocker and downtime widgets, but their designs are ours (`OnboardingWidgets.swift`).
-- **Look (Settings):** pick Automatic, Light or Dark appearance, and one of three app-tile styles (Colour, Light, Modern) with a live preview of your apps. The original ships light and dark wallpapers and three icon styles per platform (asset names only); our three tile designs are our own, they change tiles inside CalmFeed only, and both choices are saved on the phone (`LookSettings.swift`).
-- **Home:** the Locked In score ring, a shield switch, App jail, today's numbers and shortcuts.
-- **Feeds:** calm feeds for 8 platforms. Each has toggles (ads, suggested posts, AI posts, comments, stories, Explore, messages only, greyscale), and Reels and Shorts are always removed.
-- **Limits:**
-  - Focus sessions of 15–120 minutes.
-  - Post Mode. Under Hard Mode you get 2 breaks a day of 5 minutes each, and they reset at midnight.
-  - Daily limits. To raise one you type a sentence and wait 60 seconds, and Hard Mode stops you raising them at all.
-  - Downtime.
-- **Sleep:**
-  - wake time (06:00–11:00);
-  - wind-down and morning lock (30 minutes each by default, up to 240);
-  - a 24-hour timeline.
-- **You:** a weekly recap, 12 badges, invite friends, Family (up to 5 children, each with codes, blocked apps and a greyscale switch) and an inbox of notes.
-- **Settings:** Hard Mode (slide to turn on, hold 10 s to turn off), Screen Time, a timer on screen, display, notifications, account, set up again, turn off (hold 5 s) and erase data.
+Pass equivalent extras via `adb shell am start -n app.craftanything.calmfeed/.MainActivity`:
+- `--ez fresh true`
+- `--ez skip_setup true`
+- `--ez tour true`
+- `--ei step N`
+- `--es tab home|feeds|limits|sleep|you`
+- `--es open settings|inbox`
 
-Everything is saved on the device (UserDefaults, as JSON).
+## What's in both apps
 
-## What is simulated (it can't work in a local build)
+- **33-step Setup flow:** story pages, three evidence cards, swipeable quote cards, audience selector (me, family, or child with 6-character parent code), goals, daily hours & age calculator, lifetime cost & 52×80 life-in-weeks dot grid, "with that time you could…" scale comparisons, app selection, feature comparison, sleep schedule, simulated system permission, 3-step picker practice, home-screen removal practice, Hard Mode slide-to-confirm, signed commitment contract with 5-second two-finger hold pad, reviews, plans with free option, Home Screen widget showcase, setup builder, and first-try preview.
+- **Five-stop post-setup tour:** spotlight cutout over the bottom bar (Home, Feeds, Limits, Sleep, You) with Next / Skip tour, followed by the try-an-app card on Home.
+- **Home Screen widgets (preview only):** interactive mock Home Screen with Locked-in ring, Ad blocker, and wide Downtime widgets plus a 4-step walkthrough.
+- **Look (Settings):** Automatic, Light, or Dark appearance and three app-tile styles (Colour, Light, Modern) with live previews.
+- **Home:** Locked-in score ring, 42-minute daily goal bar, 7-day bar chart, shield switch, interactive app grid with long-press menu, App jail, and today's slips.
+- **Feeds:** clean feeds for 8 platforms with per-platform toggles (ads, suggested posts, AI posts, comments, stories, Explore, messages only, greyscale) and always-removed short videos (Reels/Shorts/Spotlight).
+- **Limits:** 15–120 minute Focus sessions, Post Mode (2 × 5-minute breaks/day in Hard Mode, resetting at midnight), daily limits with a typed-sentence + 60-second wait gate to raise/remove, and Downtime.
+- **Sleep:** bedtime, wake time (06:00–11:00 safety cutoff), wind-down and morning lock (0–240 minutes), and a 24-hour timeline strip.
+- **You & Settings:** weekly recap, 12 badges, friend invites, Family controls (up to 5 children), Inbox, Hard Mode (slide to enable, 10-second two-finger hold to disable), and turn-off hold (5 seconds).
 
-- **Social logins and real feeds:** the feeds show placeholder posts.
-- **Screen Time blocking:** "Connect" only flips a switch, and blocked apps show our own shield screen inside CalmFeed.
-- **Purchases and Restore:** these show an alert, and "Pro" is a local switch.
-- **Invites and child phones:** "Simulate a friend joining" and "Simulate their phone connecting" stand in for the backend.
-- Notifications are settings only. Nothing is scheduled.
+## Swift optimizations applied
 
-## Values from the original vs. our own choices
-
-Taken from the original's strings and code:
-
-- the 42-minute goal example and 15–120 minute focus sessions;
-- Hard Mode with 2 × 5-minute Post Modes that reset at midnight;
-- 30-minute wind-down and morning lock (up to 240), wake at 08:00, earliest wake 06:00 and an 11:00 safety cutoff;
-- 12 badges, starting with "First Step";
-- the 28-day milestone.
-
-Our own guesses, not checked against the running original:
-
-- the 22:00 bedtime default;
-- the 5 s contract hold, the 10 s Hard Mode turn-off hold and the 5 s turn-off hold;
-- the point costs (−3, −5, −10, −20);
-- the exact order of the setup screens;
-- the colours and layout details.
+- **Background debounced JSON persistence** in `AppState` with shared `JSONEncoder`/`JSONDecoder` and immediate `scenePhase` foreground/background flush so typing and slider drags never stall the main thread.
+- **Adaptive clock ticking** so `@Published var now` only triggers 1-second SwiftUI redraws when a live countdown or clean feed is active, cutting idle CPU and battery drain.
+- **Zero-CPU idle `HoldPad` & structured `.task` in `BuildingPage`**, eliminating continuous 20Hz `Timer.publish` leaks and uncancelled async callbacks.
+- **Batched 3-path Canvas rendering** in `LifeWeeksPage` (3 draw calls instead of 4,160 per frame) and cached `DateFormatter`s (`ThemeDateFormatters`) replacing per-render allocations in `YouPage`.
+- **UI/UX bug fixes:** separated nested `Button`-in-`Button` on `FeedsPage`, fixed `InboxSheet` newest-first ordering, and fixed multi-stroke separation on `ContractPage`.

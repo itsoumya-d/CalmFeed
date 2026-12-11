@@ -215,12 +215,24 @@ struct LifeWeeksPage: View {
             Canvas { ctx, size in
                 let cols = 52, rows = 80
                 let cell = min(size.width / CGFloat(cols), size.height / CGFloat(rows))
+                let dotSize = cell * 0.78
+                var livedPath = Path()
+                var aheadPath = Path()
+                var lostPath = Path()
                 for i in 0..<(cols * rows) {
                     let r = CGRect(x: CGFloat(i % cols) * cell, y: CGFloat(i / cols) * cell,
-                                   width: cell * 0.78, height: cell * 0.78)
-                    let color: Color = i < lived ? .gray.opacity(0.45) : (i >= total - lost ? Theme.bad : Theme.good)
-                    ctx.fill(Path(ellipseIn: r), with: .color(color))
+                                   width: dotSize, height: dotSize)
+                    if i < lived {
+                        livedPath.addEllipse(in: r)
+                    } else if i >= total - lost {
+                        lostPath.addEllipse(in: r)
+                    } else {
+                        aheadPath.addEllipse(in: r)
+                    }
                 }
+                ctx.fill(livedPath, with: .color(.gray.opacity(0.45)))
+                ctx.fill(aheadPath, with: .color(Theme.good))
+                ctx.fill(lostPath, with: .color(Theme.bad))
             }
             .frame(height: 330)
             HStack(spacing: 14) {

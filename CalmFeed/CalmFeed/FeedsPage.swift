@@ -46,22 +46,29 @@ struct FeedsPage: View {
                     .foregroundStyle(reason == nil ? .white : Theme.muted)
                     .disabled(reason != nil)
             }
-            Button {
-                withAnimation(.snappy) { open = expanded ? nil : p }
-            } label: {
-                HStack {
-                    Text(expanded ? "Hide filters" : "Filters").font(Theme.head(14))
-                    Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
-                    Spacer()
-                    Button {
-                        toggleFavorite(p)
-                    } label: {
-                        Image(systemName: state.store.favorites.contains(p.rawValue) ? "star.fill" : "star")
+            HStack {
+                Button {
+                    withAnimation(.snappy) { open = expanded ? nil : p }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(expanded ? "Hide filters" : "Filters").font(Theme.head(14))
+                        Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
+                        Spacer()
                     }
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(Theme.accent)
+                .buttonStyle(.plain)
+                Button {
+                    toggleFavorite(p)
+                } label: {
+                    Image(systemName: state.store.favorites.contains(p.rawValue) ? "star.fill" : "star")
+                        .padding(.leading, 12)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(state.store.favorites.contains(p.rawValue) ? "Remove \(p.name) from favourites" : "Add \(p.name) to favourites")
             }
-            .buttonStyle(.plain)
+            .foregroundStyle(Theme.accent)
             if expanded {
                 HStack(spacing: 10) {
                     Image(systemName: "lock.fill").foregroundStyle(Theme.muted)
@@ -141,6 +148,7 @@ struct CleanFeedView: View {
                     .frame(width: 38, height: 38).background(Circle().fill(Theme.card))
             }
             .foregroundStyle(Theme.ink)
+            .accessibilityLabel("Close \(platform.name)")
             AppBadge(platform: platform, size: 30)
             VStack(alignment: .leading, spacing: 0) {
                 Text(platform.name).font(Theme.head(17)).foregroundStyle(Theme.ink)

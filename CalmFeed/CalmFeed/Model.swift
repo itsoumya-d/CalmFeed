@@ -81,6 +81,13 @@ enum Platform: String, Codable, CaseIterable, Identifiable, Hashable {
         case .linkedin: return [.ads, .suggested, .aiPosts, .comments, .greyscale]
         }
     }
+
+    /// Precomputed default active toggle raw values for fast initialization without repeated filtering.
+    static let defaultToggleRawValues: [Platform: [String]] = Dictionary(
+        uniqueKeysWithValues: Platform.allCases.map { p in
+            (p, p.toggles.filter { FeedToggle.defaults.contains($0) }.map(\.rawValue))
+        }
+    )
 }
 
 enum FeedToggle: String, Codable, CaseIterable, Identifiable {
@@ -192,7 +199,7 @@ struct BadgeDef: Identifiable {
 // MARK: - Saved state
 
 /// Everything CalmFeed remembers, saved as JSON in UserDefaults.
-struct Store: Codable {
+struct Store: Codable, Equatable {
     // Setup
     var onboarded = false
     var onboardingStep = 0

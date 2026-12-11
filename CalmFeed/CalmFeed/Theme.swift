@@ -149,18 +149,19 @@ struct SlideToConfirm: View {
     let onDone: () -> Void
     @State private var offset: CGFloat = 0
     @State private var done = false
+    @State private var feedback = UINotificationFeedbackGenerator()
 
     var body: some View {
         GeometryReader { geo in
             let knob: CGFloat = 58
-            let maxX = geo.size.width - knob - 8
+            let maxX = max(1, geo.size.width - knob - 8)
             ZStack(alignment: .leading) {
                 Capsule().fill(color.opacity(0.18))
                 Text(done ? "Hard Mode is on" : label)
                     .font(Theme.head(16))
                     .foregroundStyle(color)
                     .frame(maxWidth: .infinity)
-                    .opacity(done ? 1 : Double(1 - offset / max(maxX, 1)))
+                    .opacity(done ? 1 : Double(1 - offset / maxX))
                 Circle()
                     .fill(color)
                     .frame(width: knob, height: knob)
@@ -168,11 +169,16 @@ struct SlideToConfirm: View {
                         .font(.system(size: 20, weight: .bold)).foregroundStyle(.white))
                     .offset(x: 4 + offset)
                     .gesture(DragGesture()
-                        .onChanged { v in if !done { offset = min(max(0, v.translation.width), maxX) } }
+                        .onChanged { v in
+                            if !done {
+                                if offset == 0 { feedback.prepare() }
+                                offset = min(max(0, v.translation.width), maxX)
+                            }
+                        }
                         .onEnded { _ in
                             if offset > maxX * 0.85 {
                                 withAnimation(.spring) { offset = maxX; done = true }
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                feedback.notificationOccurred(.success)
                                 onDone()
                             } else {
                                 withAnimation(.spring) { offset = 0 }
@@ -222,6 +228,7 @@ struct MultiFingerHold: UIViewRepresentable {
 }
 
 /// "Hold with two fingers for N seconds" pad with a filling ring.
+/// Driven by structured concurrency `.task(id: holding)` so it uses zero CPU when idle.
 struct HoldPad: View {
     let seconds: Double
     var title: String = "Hold with two fingers"
@@ -231,7 +238,6 @@ struct HoldPad: View {
     @State private var progress: Double = 0
     @State private var finished = false
     @State private var oneFinger = false
-    private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 12) {
@@ -250,23 +256,73 @@ struct HoldPad: View {
                 }
                 .foregroundStyle(color)
                 MultiFingerHold(fingers: oneFinger ? 1 : 2) { down in
-                    if !finished { holding = down; if !down { withAnimation { progress = 0 } } }
+                    if !finished {
+                        holding = down
+                        if !down { withAnimation(.easeOut(duration: 0.2)) { progress = 0 } }
+                    }
                 }
             }
             .frame(width: 220, height: 220)
             Button(oneFinger ? "Use two fingers" : "Can't use two fingers? Use one") { oneFinger.toggle() }
                 .buttonStyle(GhostButton())
         }
-        .onReceive(timer) { _ in
-            guard holding, !finished else { return }
-            progress = min(1, progress + 0.05 / seconds)
-            if progress >= 1 {
-                finished = true
-                holding = false
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                onDone()
+        .task(id: holding) {
+            guard holding, !finished, seconds > 0 else { return }
+            let feedback = UINotificationFeedbackGenerator()
+            feedback.prepare()
+            let start = Date()
+            let initial = progress
+            while !Task.isCancelled && holding && !finished {
+                let elapsed = Date().timeIntervalSince(start)
+                let nextProgress = min(1, initial + elapsed / seconds)
+                progress = nextProgress
+                if nextProgress >= 1 {
+                    finished = true
+                    holding = false
+                    feedback.notificationOccurred(.success)
+                    onDone()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 33_000_000)
             }
         }
+    }
+}
+
+enum ThemeDateFormatters {
+    private static let dayKeyParser: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private static let narrowWeekdayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEEE"
+        return f
+    }()
+
+    private static let shortTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .none
+        f.timeStyle = .short
+        return f
+    }()
+
+    static func narrowWeekday(forKey key: String) -> String {
+        guard let d = dayKeyParser.date(from: key) else { return "·" }
+        return narrowWeekdayFormatter.string(from: d)
+    }
+
+    static func timeString(minutesOfDay m: Int) -> String {
+        var c = DateComponents()
+        c.hour = ((m % 1440) + 1440) % 1440 / 60
+        c.minute = ((m % 1440) + 1440) % 1440 % 60
+        guard let d = Calendar.current.date(from: c) else {
+            return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        }
+        return shortTimeFormatter.string(from: d)
     }
 }
 
@@ -279,7 +335,5 @@ extension Date {
 }
 
 func timeString(minutesOfDay m: Int) -> String {
-    var c = DateComponents(); c.hour = (m / 60) % 24; c.minute = m % 60
-    let d = Calendar.current.date(from: c) ?? Date()
-    return d.formatted(date: .omitted, time: .shortened)
+    ThemeDateFormatters.timeString(minutesOfDay: m)
 }

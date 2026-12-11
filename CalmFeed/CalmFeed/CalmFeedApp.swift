@@ -3,12 +3,23 @@ import SwiftUI
 @main
 struct CalmFeedApp: App {
     @StateObject private var state = AppState()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(state)
                 .dynamicTypeSize(state.store.largerText ? .xxLarge : .large)
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    case .active:
+                        state.refreshOnForeground()
+                    case .inactive, .background:
+                        state.saveNow()
+                    @unknown default:
+                        break
+                    }
+                }
         }
     }
 }
