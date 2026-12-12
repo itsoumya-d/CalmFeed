@@ -182,4 +182,56 @@ class AppStateLogicTest {
         assertEquals(6, code.length)
         assertTrue(code.all { it in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" })
     }
+
+    @Test
+    fun primaryGoalFallsBackToCustomGoalAndDefault() {
+        assertEquals("Sleep better", Store(goals = listOf("Sleep better"), customGoal = "Read more").primaryGoal)
+        assertEquals("Read more", Store(goals = emptyList(), customGoal = "  Read more  ").primaryGoal)
+        assertEquals("what matters", Store(goals = emptyList(), customGoal = "   ").primaryGoal)
+    }
+
+    @Test
+    fun referralCodeRedemptionValidatesSelfDuplicatesAndFormat() {
+        val state = AppState(
+            persistence = InMemoryPersistence(Store(onboarded = true, inviteCode = "ABC234")),
+            startTicker = false
+        )
+        assertEquals("ABC234", state.activeInviteCode())
+        assertFalse(state.redeemReferralCode("ABC234")) // own code rejected
+        assertFalse(state.redeemReferralCode("123"))    // wrong length rejected
+        assertFalse(state.redeemReferralCode("AB!234")) // non-alphanumeric rejected
+        assertTrue(state.redeemReferralCode("wxy789"))  // valid code accepted (case-insensitive)
+        assertEquals(1, state.store.value.friendsJoined)
+        assertFalse(state.redeemReferralCode("WXY789")) // duplicate rejected
+        assertEquals(1, state.store.value.friendsJoined)
+    }
+
+    @Test
+    fun syncProEntitlementAndFamilyCapWorkCorrectly() {
+        val state = AppState(
+            persistence = InMemoryPersistence(Store(onboarded = true)),
+            startTicker = false
+        )
+        assertFalse(state.store.value.isPro)
+        state.syncProEntitlement(true)
+        assertTrue(state.store.value.isPro)
+        state.syncProEntitlement(false)
+        assertFalse(state.store.value.isPro)
+
+        repeat(7) { i -> state.addChild("Child ${i + 1}") }
+        assertEquals(5, state.store.value.children.size)
+        state.addChild("   ")
+        assertEquals(5, state.store.value.children.size)
+    }
+
+    @Test
+    fun allPlatformsExposeHttpsWebUrlsAndAllowedHosts() {
+        Platform.entries.forEach { platform ->
+            for (tab in 0..2) {
+                val url = platform.webUrl(tab)
+                assertTrue("Expected HTTPS for $platform tab $tab", url.startsWith("https://"))
+            }
+            assertTrue("Expected allowedHosts for $platform", platform.allowedHosts.isNotEmpty())
+        }
+    }
 }

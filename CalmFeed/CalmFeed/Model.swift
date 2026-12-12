@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Platforms
 
-/// The eight apps the original supports in its own clean feeds. Names only; no logos.
+/// The eight supported social platforms in CalmFeed. Names and neutral tints only; no third-party logos.
 enum Platform: String, Codable, CaseIterable, Identifiable, Hashable {
     case instagram, tiktok, youtube, facebook, x, snapchat, reddit, linkedin
     var id: String { rawValue }
@@ -79,6 +79,44 @@ enum Platform: String, Codable, CaseIterable, Identifiable, Hashable {
         case .snapchat: return [.stories, .suggested, .messagesOnly, .greyscale]
         case .reddit: return [.ads, .popular, .suggested, .comments, .greyscale]
         case .linkedin: return [.ads, .suggested, .aiPosts, .comments, .greyscale]
+        }
+    }
+
+    /// Clean web entry URLs for Following/Home (0), Search (1), and Messages (2).
+    func webURL(tab: Int) -> URL {
+        let string: String
+        switch self {
+        case .instagram:
+            string = tab == 2 ? "https://www.instagram.com/direct/inbox/" : (tab == 1 ? "https://www.instagram.com/explore/search/" : "https://www.instagram.com/?variant=following")
+        case .tiktok:
+            string = tab == 2 ? "https://www.tiktok.com/messages" : (tab == 1 ? "https://www.tiktok.com/search" : "https://www.tiktok.com/following")
+        case .youtube:
+            string = tab == 1 ? "https://m.youtube.com/results" : "https://m.youtube.com/feed/subscriptions"
+        case .facebook:
+            string = tab == 2 ? "https://m.facebook.com/messages/" : (tab == 1 ? "https://m.facebook.com/search/" : "https://m.facebook.com/?sk=h_chr")
+        case .x:
+            string = tab == 2 ? "https://x.com/messages" : (tab == 1 ? "https://x.com/search" : "https://x.com/home")
+        case .snapchat:
+            string = "https://web.snapchat.com/"
+        case .reddit:
+            string = tab == 2 ? "https://www.reddit.com/message/inbox" : (tab == 1 ? "https://www.reddit.com/search/" : "https://www.reddit.com/")
+        case .linkedin:
+            string = tab == 2 ? "https://www.linkedin.com/messaging/" : (tab == 1 ? "https://www.linkedin.com/search/results/all/" : "https://www.linkedin.com/feed/")
+        }
+        return URL(string: string)!
+    }
+
+    /// Permitted domains when navigating inside the distraction-free browser.
+    var allowedHosts: [String] {
+        switch self {
+        case .instagram: return ["instagram.com", "facebook.com", "meta.com"]
+        case .tiktok: return ["tiktok.com"]
+        case .youtube: return ["youtube.com", "google.com", "accounts.google.com"]
+        case .facebook: return ["facebook.com", "messenger.com", "meta.com"]
+        case .x: return ["x.com", "twitter.com"]
+        case .snapchat: return ["snapchat.com"]
+        case .reddit: return ["reddit.com"]
+        case .linkedin: return ["linkedin.com"]
         }
     }
 
@@ -159,7 +197,7 @@ struct InboxNote: Codable, Identifiable, Hashable {
     var at = Date()
 }
 
-// MARK: - Badges (12, as built by the original's badge builder; names are ours)
+// MARK: - Badges
 
 enum BadgeKind { case setup, lockedDays, protectedMinutes, friends }
 
@@ -248,8 +286,7 @@ struct Store: Codable, Equatable {
     var focusUntil: Date? = nil
     var downtimeUntil: Date? = nil
 
-    // Sleep (wake 08:00, earliest 06:00, cutoff 11:00, 30/30 minutes come from the original;
-    // the 22:00 bedtime is our estimate)
+    // Sleep
     var sleepEnabled = false
     var bedtime = 22 * 60
     var wake = 8 * 60
@@ -264,6 +301,8 @@ struct Store: Codable, Equatable {
     var history: [DayRecord] = []
     var protectedSeconds = 0
     var friendsJoined = 0
+    var inviteCode: String? = nil
+    var redeemedReferralCodes: [String]? = nil
     var weeklyHabit = ""
 
     // Family
@@ -276,4 +315,13 @@ struct Store: Codable, Equatable {
     var notifyRecap = true
     var notifyBedtime = true
     var inbox: [InboxNote] = []
+
+    /// Returns the user's first selected goal, falling back to their custom goal or a neutral phrase.
+    var primaryGoal: String {
+        if let first = goals.first, !first.trimmingCharacters(in: .whitespaces).isEmpty {
+            return first.lowercased()
+        }
+        let custom = customGoal.trimmingCharacters(in: .whitespaces)
+        return custom.isEmpty ? "what matters" : custom.lowercased()
+    }
 }

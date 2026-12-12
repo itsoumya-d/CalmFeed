@@ -543,7 +543,7 @@ fun YearBackPage(state: AppState, onNext: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = "Time for ${store.goals.firstOrNull()?.lowercase(Locale.getDefault()) ?: "what matters"}.",
+            text = "Time for ${store.primaryGoal.lowercase(Locale.getDefault())}.",
             style = CalmTheme.body(17.sp),
             color = CalmTheme.colors.muted,
             textAlign = TextAlign.Center,

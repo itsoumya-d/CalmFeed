@@ -25,11 +25,12 @@ enum MainTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// `--tab home|feeds|limits|sleep|you`, or `--open <screen>` (which lands on You).
     static var launchTab: MainTab {
+        #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "--tab"), i + 1 < args.count, let t = MainTab(rawValue: args[i + 1]) { return t }
         if args.contains("--open") { return .you }
+        #endif
         return .home
     }
 }
@@ -206,7 +207,7 @@ struct LockBanner: View {
     }
 }
 
-/// The lock screen a blocked app shows. On a real iPhone Screen Time draws this; here it is simulated.
+/// The focus shield shown before opening a protected platform.
 struct ShieldOverlay: View {
     @EnvironmentObject var state: AppState
     let platform: Platform
@@ -223,7 +224,7 @@ struct ShieldOverlay: View {
                     }
                     AppBadge(platform: platform, size: 46).offset(x: 6, y: 6)
                 }
-                Text("\(platform.name) is locked").font(Theme.title(30)).multilineTextAlignment(.center)
+                Text("\(platform.name) is shielded").font(Theme.title(30)).multilineTextAlignment(.center)
                 Text(reason).font(Theme.body(16)).opacity(0.75).multilineTextAlignment(.center)
                 Spacer()
                 if !state.feedBlocked(platform) {
@@ -238,8 +239,6 @@ struct ShieldOverlay: View {
                         .buttonStyle(PrimaryButton(color: .white.opacity(0.18)))
                 }
                 Button("Close") { state.shieldedApp = nil }.buttonStyle(GhostButton())
-                Text("Simulated: on a real iPhone, Screen Time shows this over the app itself.")
-                    .font(Theme.body(12)).opacity(0.5).multilineTextAlignment(.center)
             }
             .padding(24)
             .foregroundStyle(.white)
@@ -248,7 +247,7 @@ struct ShieldOverlay: View {
 
     private var reason: String {
         if let r = state.feedBlockReason(platform) { return r + "." }
-        return "Your shield keeps the real app closed. The clean feed has your people without the endless parts."
+        return "Pause for a second. Open the clean feed for people you follow, or use Post Mode when you have something to share."
     }
 
     private var canPost: Bool {
@@ -265,8 +264,9 @@ struct ShieldOverlay: View {
         state.startPostMode(platform, minutes: 10)
         if state.postModeActive {
             state.shieldedApp = nil
-            state.alert = AlertItem(title: "\(platform.name) is unlocked",
-                                    message: "You have \(state.postModeLeft / 60) minutes to post. It locks again by itself. (Simulated: the real app isn't opened.)")
+            state.activeFeed = platform
+            state.alert = AlertItem(title: "Post Mode started",
+                                    message: "You have \(max(1, (state.postModeLeft + 59) / 60)) minutes for \(platform.name). Your shield turns back on automatically when time is up.")
         }
     }
 }

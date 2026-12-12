@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.craftanything.calmfeed.model.Audience
+import app.craftanything.calmfeed.services.LegalDoc
+import app.craftanything.calmfeed.services.LegalDocumentDialog
 import app.craftanything.calmfeed.state.AppState
 import app.craftanything.calmfeed.ui.theme.CalmTheme
 import app.craftanything.calmfeed.ui.theme.GhostButton
@@ -331,6 +333,7 @@ fun OBTitle(text: String, subtitle: String? = null, dark: Boolean = false) {
 @Composable
 private fun SplashPage(onNext: () -> Unit) {
     var show by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDoc?>(null) }
     val scale by animateFloatAsState(
         targetValue = if (show) 1f else 0.6f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
@@ -373,13 +376,40 @@ private fun SplashPage(onNext: () -> Unit) {
             color = Color.White.copy(alpha = 0.18f),
             onClick = onNext
         )
-        Text(
-            text = "By continuing you agree to the terms and privacy policy.",
-            style = CalmTheme.body(12.sp),
-            color = Color.White.copy(alpha = 0.5f),
-            textAlign = TextAlign.Center,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(bottom = 14.dp)
-        )
+        ) {
+            Text(
+                text = "By continuing you agree to our",
+                style = CalmTheme.body(12.sp),
+                color = Color.White.copy(alpha = 0.55f),
+                textAlign = TextAlign.Center
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Terms of Service",
+                    style = CalmTheme.head(12.sp),
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.clickable { activeLegalDoc = LegalDoc.TERMS }.padding(4.dp)
+                )
+                Text("·", style = CalmTheme.body(12.sp), color = Color.White.copy(alpha = 0.5f))
+                Text(
+                    text = "Privacy Policy",
+                    style = CalmTheme.head(12.sp),
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.clickable { activeLegalDoc = LegalDoc.PRIVACY }.padding(4.dp)
+                )
+            }
+        }
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(doc = doc, onDismiss = { activeLegalDoc = null })
     }
 }
 

@@ -1,12 +1,9 @@
 import SwiftUI
 
-// Post-setup tour. The original's asset catalog names a tutorial shown after setup (fnd_6);
-// its exact screens are unknown, so this tour, its order and all wording are CalmFeed's own.
-//
-// Driven by store.tutorialStep (no new saved fields):
-//   1…5            one stop per tab, shown as a spotlight over the bottom bar
-//   HomeTour.tryStep  the "tap an app to try it out" card on Home (the original's last setup line)
-//   0              finished
+// Post-setup spotlight tour driven by store.tutorialStep:
+//   1…5               one stop per tab over the bottom bar
+//   HomeTour.tryStep  the first-run "tap an app to try it out" banner on Home
+//   0                 finished
 
 enum HomeTour {
     static let tryStep = 9

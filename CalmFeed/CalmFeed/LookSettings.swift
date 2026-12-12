@@ -1,10 +1,7 @@
 import SwiftUI
 import UIKit
 
-// The original ships light and dark wallpapers and three icon styles for every platform
-// (asset names "fiddle", "light" and "modern", see fnd_6). CalmFeed offers the same two
-// choices with its own designs. Both are kept in UserDefaults through @AppStorage, outside
-// the saved Store, so older saved data still loads.
+// Appearance and tile style preferences are persisted via @AppStorage so they apply across sheets and alerts.
 
 /// How the app tiles for each platform are drawn.
 enum IconStyle: String, CaseIterable, Identifiable {

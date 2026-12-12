@@ -17,7 +17,7 @@ struct FeedsPage: View {
                               isOn: $state.store.timerPerDay)
             }
             ForEach(Platform.allCases) { p in appCard(p) }
-            Text("CalmFeed shows a simulated feed here. Signing in to the real apps isn't possible in this preview.")
+            Text("Open any platform in CalmFeed's distraction-free web view with your active filters, or switch to Calm Reader mode offline.")
                 .font(Theme.body(12)).foregroundStyle(Theme.muted)
         }
     }
@@ -105,18 +105,27 @@ struct FeedsPage: View {
 
 // MARK: - Clean feed
 
-/// A simulated clean feed: only posts from people you follow, with the chosen filters applied,
-/// the short-video section gone, a timer in the corner and an end-of-feed stop.
+/// Distraction-free feed browser with live web view + offline Calm Reader mode, active CSS/content filters,
+/// greyscale toggle, live session timer, and daily allowance enforcement.
 struct CleanFeedView: View {
     @EnvironmentObject var state: AppState
     let platform: Platform
     @State private var openedAt = Date()
     @State private var startUsed = 0
     @State private var tab = 0
+    @State private var liveWeb = true
+    @State private var webLoading = false
+    @State private var webError: String? = nil
+    @State private var reloadToken = 0
 
     private var grey: Bool { state.isOn(platform, .greyscale) }
     private var messagesOnly: Bool { state.isOn(platform, .messagesOnly) }
     private var searchOnly: Bool { state.isOn(platform, .searchOnly) }
+    private var effectiveTab: Int {
+        if messagesOnly { return 2 }
+        if searchOnly { return 1 }
+        return tab
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -124,9 +133,11 @@ struct CleanFeedView: View {
                 header
                 if let reason = state.feedBlockReason(platform) {
                     blocked(reason)
-                } else if messagesOnly || tab == 2 {
+                } else if liveWeb {
+                    webBrowser
+                } else if effectiveTab == 2 {
                     messages
-                } else if searchOnly || tab == 1 {
+                } else if effectiveTab == 1 {
                     search
                 } else {
                     feed
@@ -142,7 +153,7 @@ struct CleanFeedView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button { state.activeFeed = nil } label: {
                 Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
                     .frame(width: 38, height: 38).background(Circle().fill(Theme.card))
@@ -152,12 +163,91 @@ struct CleanFeedView: View {
             AppBadge(platform: platform, size: 30)
             VStack(alignment: .leading, spacing: 0) {
                 Text(platform.name).font(Theme.head(17)).foregroundStyle(Theme.ink)
-                Text("Clean feed · \(platform.shortForm) removed").font(Theme.body(11)).foregroundStyle(Theme.muted)
+                Text("Clean feed · \(platform.shortForm) filtered").font(Theme.body(11)).foregroundStyle(Theme.muted)
             }
             Spacer()
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    liveWeb.toggle()
+                    webError = nil
+                }
+            } label: {
+                Text(liveWeb ? "Reader" : "Live Web")
+                    .font(Theme.caps(11))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Capsule().fill(Theme.card))
+                    .foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(.plain)
+            if liveWeb {
+                Button { reloadToken += 1 } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Theme.card))
+                        .foregroundStyle(Theme.ink)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reload \(platform.name)")
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(Theme.background)
+    }
+
+    private var webBrowser: some View {
+        ZStack {
+            CleanWebView(
+                url: platform.webURL(tab: effectiveTab),
+                allowedHosts: platform.allowedHosts,
+                cssRules: activeCSSRules,
+                reloadToken: reloadToken,
+                isLoading: $webLoading,
+                loadError: $webError
+            )
+            if webLoading {
+                VStack {
+                    ProgressView()
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(.ultraThinMaterial))
+                    Spacer()
+                }
+                .padding(.top, 18)
+            }
+            if let err = webError {
+                VStack(spacing: 14) {
+                    Image(systemName: "wifi.exclamationmark").font(.system(size: 38)).foregroundStyle(Theme.warn)
+                    Text("Could not load \(platform.name)").font(Theme.head(19)).foregroundStyle(Theme.ink)
+                    Text(err).font(Theme.body(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    HStack(spacing: 12) {
+                        Button("Try again") { reloadToken += 1 }.buttonStyle(PrimaryButton())
+                        Button("Calm Reader") { liveWeb = false; webError = nil }.buttonStyle(GhostButton())
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background)
+            }
+        }
+    }
+
+    private var activeCSSRules: String {
+        var rules: [String] = [
+            "a[href*='/reels'], a[href*='/shorts'], ytd-reel-shelf-renderer, ytm-reel-shelf-renderer { display: none !important; }"
+        ]
+        if state.isOn(platform, .explore) {
+            rules.append("a[href*='/explore'] { display: none !important; }")
+        }
+        if state.isOn(platform, .stories) {
+            rules.append("[aria-label*='Stories'], [role='menu'][aria-label*='Story'] { display: none !important; }")
+        }
+        if state.isOn(platform, .comments) {
+            rules.append("#comments, ytm-comment-section-renderer, [data-testid='comments'] { display: none !important; }")
+        }
+        if state.isOn(platform, .ads) {
+            rules.append("[data-ad], [aria-label='Sponsored'], ytm-promoted-sparkles-web-renderer { display: none !important; }")
+        }
+        return rules.joined(separator: "\n")
     }
 
     private var timerChip: some View {
@@ -173,7 +263,7 @@ struct CleanFeedView: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(Capsule().fill(.ultraThinMaterial))
         .foregroundStyle(Theme.ink)
-        .padding(.top, 14).padding(.trailing, 16)
+        .padding(.top, 64).padding(.trailing, 14)
     }
 
     private var feed: some View {
@@ -305,7 +395,7 @@ struct CleanFeedView: View {
     }
 }
 
-// MARK: - Placeholder content (our own neutral text)
+// MARK: - Calm Reader offline feed content
 
 struct SamplePost: Identifiable {
     let id: Int

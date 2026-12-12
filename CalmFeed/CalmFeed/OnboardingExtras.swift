@@ -1,8 +1,6 @@
 import SwiftUI
 
-// Extra first-run screens. The original's asset catalog names quote cards, a "could have done"
-// screen, a 3-step Screen Time picker walkthrough and a "remove the original apps" step (fnd_6).
-// All wording here is CalmFeed's own.
+// First-run reflection, feed filter setup, and Home Screen declutter checklist.
 
 // MARK: - Quote cards
 
@@ -79,7 +77,7 @@ struct CouldHaveDonePage: View {
                  times(hours / 8_000), "It took one painter about four years of work.", 2)
             feat("bicycle", Theme.bad, "Cycle to the Moon",
                  times(hours / 19_220), "384,400 km at an easy 20 km an hour.", 3)
-            Text("Rough figures worked out by CalmFeed, just to show the scale.")
+            Text("Illustrative estimates calculated from your daily hours.")
                 .font(Theme.body(12)).foregroundStyle(Theme.muted)
         } footer: {
             Button("I want that time back", action: next).buttonStyle(PrimaryButton())
@@ -112,172 +110,116 @@ struct CouldHaveDonePage: View {
     private func fmt(_ h: Double) -> String { h == h.rounded() ? "\(Int(h))" : String(format: "%.1f", h) }
 }
 
-// MARK: - 3-step Screen Time picker walkthrough (simulated picker)
+// MARK: - Clean-feed default filters setup
 
 struct PickerGuidePage: View {
     @EnvironmentObject var state: AppState
     let next: () -> Void
-    @State private var open = false
-    @State private var ticked: Set<Platform> = []
-    @State private var done = false
+    @State private var selectedApp: Platform? = nil
 
-    private var stage: Int { done ? 3 : (!open ? 0 : (ticked.isSuperset(of: state.store.selectedApps) ? 2 : 1)) }
+    private var apps: [Platform] {
+        state.store.selectedApps.isEmpty ? [.instagram, .tiktok, .youtube] : state.store.selectedApps
+    }
+
+    private var currentApp: Platform {
+        if let s = selectedApp, apps.contains(s) { return s }
+        return apps.first ?? .instagram
+    }
 
     var body: some View {
+        let p = currentApp
         OBPage {
-            OBTitle(text: "Pick the apps to lock.", sub: "Apple shows its own list. Here's how to fill it in, in three taps.")
-            coach
-            picker
-            Text("Practice copy of Apple's picker. A real phone shows the system one.")
-                .font(Theme.body(12)).foregroundStyle(Theme.muted)
-        } footer: {
-            Button(done ? "Continue" : "Finish the three steps", action: next)
-                .buttonStyle(PrimaryButton(color: Theme.good, enabled: done)).disabled(!done)
-            if !done { Button("Skip the practice", action: next).buttonStyle(GhostButton()) }
-        }
-        .animation(.easeInOut(duration: 0.25), value: stage)
-    }
-
-    private var coach: some View {
-        let steps = ["Open the Social group", "Tick each app you chose", "Tap Done"]
-        return HStack(spacing: 8) {
-            ForEach(0..<3, id: \.self) { i in
-                VStack(spacing: 6) {
-                    ZStack {
-                        Circle().fill(i < stage ? Theme.good : (i == stage ? Theme.accent : Theme.cardAlt))
-                        if i < stage { Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)) }
-                        else { Text("\(i + 1)").font(Theme.caps(13)) }
+            OBTitle(text: "Tune your clean feeds.",
+                    sub: "Short videos are always hidden. Choose what else CalmFeed should filter for each app you picked.")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(apps) { app in
+                        let on = app == p
+                        Button { withAnimation(.snappy) { selectedApp = app } } label: {
+                            HStack(spacing: 8) {
+                                AppBadge(platform: app, size: 26)
+                                Text(app.name).font(Theme.head(14))
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Capsule().fill(on ? Theme.accent : Theme.card))
+                            .foregroundStyle(on ? .white : Theme.ink)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .foregroundStyle(i <= stage ? .white : Theme.muted)
-                    .frame(width: 28, height: 28)
-                    Text(steps[i]).font(Theme.body(12)).multilineTextAlignment(.center)
-                        .foregroundStyle(i == stage ? Theme.ink : Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity)
             }
-        }
-    }
-
-    private var picker: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Cancel").foregroundStyle(Theme.muted)
-                Spacer()
-                Text("Choose Activities").font(Theme.head(16))
-                Spacer()
-                Button("Done") { if stage == 2 { done = true } }
-                    .font(Theme.head(16))
-                    .foregroundStyle(stage == 2 ? Theme.accent : Theme.muted)
-                    .padding(6)
-                    .background(Capsule().stroke(Theme.accent, lineWidth: stage == 2 ? 2 : 0))
-            }
-            .padding(14)
-            Divider()
-            row("square.grid.2x2.fill", "All Apps & Categories", .gray, hint: false)
-            Button { open.toggle() } label: {
-                HStack {
-                    Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.blue.gradient))
-                    Text("Social").font(Theme.body(16)).foregroundStyle(Theme.ink)
+            Card {
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.fill").foregroundStyle(Theme.good)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hide \(p.shortForm)").font(Theme.head(15)).foregroundStyle(Theme.ink)
+                        Text("Always active inside CalmFeed.").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    }
                     Spacer()
-                    Image(systemName: open ? "chevron.down" : "chevron.right").foregroundStyle(Theme.muted)
+                    Pill(text: "ALWAYS ON", color: Theme.good)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(stage == 0 ? Theme.accent.opacity(0.12) : .clear)
+                Divider()
+                ForEach(p.toggles) { t in
+                    SettingToggle(title: t.title, sub: t.detail,
+                                  isOn: Binding(get: { state.isOn(p, t) },
+                                                set: { state.setToggle(p, t, $0) }))
+                }
             }
-            if open {
-                ForEach(Platform.allCases) { p in appRow(p) }
-            }
-            row("gamecontroller.fill", "Games", .purple, hint: false)
-            row("tv.fill", "Entertainment", .orange, hint: false)
+        } footer: {
+            Button("Save filters & continue", action: next).buttonStyle(PrimaryButton())
         }
-        .background(RoundedRectangle(cornerRadius: 20).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.ink.opacity(0.08)))
-    }
-
-    private func appRow(_ p: Platform) -> some View {
-        let on = ticked.contains(p)
-        let wanted = state.store.selectedApps.contains(p)
-        return Button {
-            guard !done else { return }
-            if on { ticked.remove(p) } else { ticked.insert(p) }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20)).foregroundStyle(on ? Theme.accent : Theme.muted)
-                AppBadge(platform: p, size: 28)
-                Text(p.name).font(Theme.body(15)).foregroundStyle(Theme.ink)
-                Spacer()
-                if wanted && !on { Pill(text: "TICK", color: Theme.accent) }
-            }
-            .padding(.leading, 30).padding(.trailing, 14).padding(.vertical, 7)
-        }
-    }
-
-    private func row(_ s: String, _ t: String, _ c: Color, hint: Bool) -> some View {
-        HStack {
-            Image(systemName: s).foregroundStyle(.white).frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 7).fill(c.gradient))
-            Text(t).font(Theme.body(16)).foregroundStyle(Theme.muted)
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(Theme.muted.opacity(0.5))
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 }
 
-// MARK: - Take the original apps off the home screen
+// MARK: - Home Screen declutter checklist
 
 struct RemoveAppsPage: View {
     @EnvironmentObject var state: AppState
     let next: () -> Void
-    @State private var removed: Set<Platform> = []
-    @State private var wiggle = false
+    @State private var checked: Set<Platform> = []
 
     var body: some View {
-        let apps = state.store.selectedApps
-        let left = apps.filter { !removed.contains($0) }
+        let apps = state.store.selectedApps.isEmpty ? [.instagram, .tiktok, .youtube] : state.store.selectedApps
+        let left = apps.filter { !checked.contains($0) }
         OBPage {
-            OBTitle(text: "Move the real apps out of sight.",
-                    sub: "Out of sight is out of thumb. Keep them installed, just off your home screen. You'll use the clean versions in CalmFeed.")
+            OBTitle(text: "Clear your Home Screen.",
+                    sub: "Out of sight breaks the reflex tap. Move these apps to your App Library and open them through CalmFeed instead.")
             VStack(alignment: .leading, spacing: 10) {
-                tip("hand.tap.fill", "Press and hold an app icon")
-                tip("minus.circle.fill", "Choose Remove App, then Remove from Home Screen")
-                tip("square.stack.3d.up.fill", "It stays in your App Library, locked by CalmFeed")
+                tip("hand.tap.fill", "Touch and hold an app icon on your iPhone Home Screen")
+                tip("minus.circle.fill", "Tap Remove App, then Remove from Home Screen")
+                tip("square.stack.3d.up.fill", "Check off each app below once you've moved it")
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 18) {
                 ForEach(apps) { p in
-                    let gone = removed.contains(p)
-                    Button { withAnimation(.spring(response: 0.35)) { _ = removed.insert(p) } } label: {
+                    let done = checked.contains(p)
+                    Button {
+                        withAnimation(.spring(response: 0.35)) {
+                            if done { checked.remove(p) } else { checked.insert(p) }
+                        }
+                    } label: {
                         VStack(spacing: 6) {
-                            ZStack(alignment: .topLeading) {
-                                AppBadge(platform: p, size: 58)
-                                if !gone {
-                                    Image(systemName: "minus.circle.fill").font(.system(size: 20))
-                                        .foregroundStyle(.white, Color.gray).offset(x: -6, y: -6)
+                            ZStack(alignment: .topTrailing) {
+                                AppBadge(platform: p, size: 58, dimmed: done)
+                                if done {
+                                    Image(systemName: "checkmark.circle.fill").font(.system(size: 20))
+                                        .foregroundStyle(.white, Theme.good).offset(x: 6, y: -6)
                                 }
                             }
-                            .rotationEffect(.degrees(gone ? 0 : (wiggle ? 2.5 : -2.5)))
                             Text(p.name).font(Theme.body(11)).foregroundStyle(Theme.ink).lineLimit(1)
                         }
-                        .opacity(gone ? 0.12 : 1).scaleEffect(gone ? 0.6 : 1)
+                        .opacity(done ? 0.55 : 1)
                     }
-                    .disabled(gone)
+                    .buttonStyle(.plain)
                 }
             }
             .padding(18)
-            .background(RoundedRectangle(cornerRadius: 26).fill(Theme.calmGradient).opacity(0.25))
-            Text(left.isEmpty ? "Home screen cleared." : "Tap each icon to practise removing it. (Simulated: your real home screen isn't changed.)")
+            .background(RoundedRectangle(cornerRadius: 26).fill(Theme.card))
+            Text(left.isEmpty ? "All selected apps checked off." : "Tap each icon as you move it off your Home Screen.")
                 .font(Theme.body(13)).foregroundStyle(left.isEmpty ? Theme.good : Theme.muted)
         } footer: {
-            Button(left.isEmpty ? "Done" : "Practise on \(left.count) more", action: next)
-                .buttonStyle(PrimaryButton(color: Theme.good, enabled: left.isEmpty)).disabled(!left.isEmpty)
-            if !left.isEmpty { Button("I'll do it later", action: next).buttonStyle(GhostButton()) }
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.14).repeatForever(autoreverses: true)) { wiggle = true }
+            Button(left.isEmpty ? "Continue" : "Continue (\(checked.count)/\(apps.count) moved)", action: next)
+                .buttonStyle(PrimaryButton(color: left.isEmpty ? Theme.good : Theme.accent))
+            if !left.isEmpty { Button("I'll organize later", action: next).buttonStyle(GhostButton()) }
         }
     }
 

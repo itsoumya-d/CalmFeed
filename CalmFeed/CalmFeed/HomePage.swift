@@ -28,7 +28,7 @@ struct HomePage: View {
     }
 }
 
-/// First-run hint, as the original ends setup with "tap an app to try it out".
+/// First-run hint inviting the user to try their first protected app.
 private struct TutorialCard: View {
     @EnvironmentObject var state: AppState
     var body: some View {
@@ -141,7 +141,7 @@ private struct WeekCard: View {
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        Text(dayLetter(i)).font(Theme.caps(11))
+                        Text(ThemeDateFormatters.narrowWeekday(forKey: r.day)).font(Theme.caps(11))
                             .foregroundStyle(i == 6 ? Theme.accent : Theme.muted)
                     }
                 }
@@ -149,11 +149,6 @@ private struct WeekCard: View {
             Text("Bars show how locked in you stayed. Green means 90% or more.")
                 .font(Theme.body(12)).foregroundStyle(Theme.muted)
         }
-    }
-
-    private func dayLetter(_ i: Int) -> String {
-        let d = Calendar.current.date(byAdding: .day, value: i - 6, to: state.now) ?? state.now
-        return String(d.formatted(.dateTime.weekday(.narrow)))
     }
 }
 

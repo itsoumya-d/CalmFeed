@@ -273,7 +273,8 @@ private fun BadgesCard(state: AppState, onPickBadge: (BadgeDef) -> Unit) {
 private fun InviteCard(state: AppState) {
     val store by state.store.collectAsState()
     val context = LocalContext.current
-    val shareCode = store.parentCode.ifEmpty { "CALM" }
+    val shareCode = remember(store.inviteCode) { state.activeInviteCode() }
+    var friendCode by remember { mutableStateOf("") }
 
     CalmCard {
         Row(
@@ -289,7 +290,7 @@ private fun InviteCard(state: AppState) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Bring a friend", style = CalmTheme.head(17.sp), color = CalmTheme.colors.ink)
                 Text(
-                    text = "${store.friendsJoined} joined so far. Two badges are for friends.",
+                    text = "${store.friendsJoined} connected · Your code: $shareCode",
                     style = CalmTheme.body(13.sp),
                     color = CalmTheme.colors.muted
                 )
@@ -308,20 +309,41 @@ private fun InviteCard(state: AppState) {
                 context.startActivity(Intent.createChooser(shareIntent, "Share CalmFeed"))
             }
         )
-        GhostButton(
-            text = "Simulate a friend joining",
-            onClick = {
-                val nextCount = store.friendsJoined + 1
-                state.updateStore { it.copy(friendsJoined = nextCount) }
-                state.note("A friend joined", "Thanks for spreading the calm. Friends so far: $nextCount.")
-            },
-            modifier = Modifier.align(Alignment.CenterHorizontally)
-        )
-        Text(
-            text = "Invites are simulated in this preview; nothing is sent to a server.",
-            style = CalmTheme.body(11.sp),
-            color = CalmTheme.colors.muted
-        )
+        HorizontalDivider(color = CalmTheme.colors.cardAlt)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(
+                value = friendCode,
+                onValueChange = { friendCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
+                placeholder = { Text("Friend's 6-letter code") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp)
+            )
+            val canRedeem = friendCode.length == 6
+            Text(
+                text = "Apply",
+                style = CalmTheme.head(15.sp),
+                color = if (canRedeem) CalmTheme.colors.accent else CalmTheme.colors.muted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = canRedeem) {
+                        if (state.redeemReferralCode(friendCode)) {
+                            state.showAlert("Friend connected", "Code $friendCode added to your friend badge progress.")
+                            friendCode = ""
+                        } else {
+                            state.showAlert(
+                                "Couldn't apply code",
+                                "Enter a valid 6-character code from a friend that hasn't already been used."
+                            )
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+        }
     }
 }
 
@@ -577,7 +599,7 @@ private fun ChildRow(
         if (expanded) {
             if (child.pending) {
                 Text(
-                    text = "Simulate their phone connecting",
+                    text = "Confirm device linked",
                     style = CalmTheme.head(14.sp),
                     color = CalmTheme.colors.accent,
                     modifier = Modifier

@@ -296,7 +296,7 @@ struct YearBackPage: View {
                 .contentTransition(.numericText())
                 .frame(maxWidth: .infinity)
             Text("hours back").font(Theme.title(28)).frame(maxWidth: .infinity)
-            Text("Time for \(state.store.goals.first?.lowercased() ?? "what matters").")
+            Text("Time for \(state.store.primaryGoal).")
                 .font(Theme.body(17)).foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
         } footer: {

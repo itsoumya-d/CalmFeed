@@ -6,13 +6,17 @@ struct YouPage: View {
     @State private var showSettings = YouPage.launchOpen == "settings"
     @State private var showInbox = YouPage.launchOpen == "inbox"
 
-    /// `--open settings|inbox` opens that sheet on launch (used for screenshots and testing).
     static var launchOpen: String? {
+        #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "--open"), i + 1 < args.count else { return nil }
         return args[i + 1]
+        #else
+        return nil
+        #endif
     }
     @State private var badge: BadgeDef? = nil
+    @State private var friendCode = ""
 
     var body: some View {
         PageScroll(title: "You", sub: "Your progress, your people and your settings.",
@@ -114,25 +118,36 @@ struct YouPage: View {
     // MARK: Invite
 
     private var inviteCard: some View {
-        Card {
+        let myCode = state.activeInviteCode
+        return Card {
             HStack(spacing: 14) {
                 Image(systemName: "person.2.fill").font(.system(size: 26)).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Bring a friend").font(Theme.head(17)).foregroundStyle(Theme.ink)
-                    Text("\(state.store.friendsJoined) joined so far. Two badges are for friends.")
+                    Text("\(state.store.friendsJoined) connected · Your code: \(myCode)")
                         .font(Theme.body(13)).foregroundStyle(Theme.muted)
                 }
             }
-            ShareLink(item: "I'm taking my feeds back with CalmFeed. Join me — code \(state.store.parentCode.isEmpty ? "CALM" : state.store.parentCode)") {
+            ShareLink(item: "I'm taking my feeds back with CalmFeed. Use my invite code \(myCode) inside CalmFeed → You.") {
                 Label("Share invite", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButton(color: Theme.accent, enabled: true))
-            Button("Simulate a friend joining") {
-                state.store.friendsJoined += 1
-                state.note("A friend joined", "Thanks for spreading the calm. Friends so far: \(state.store.friendsJoined).")
+            HStack(spacing: 8) {
+                TextField("Enter a friend's 6-letter code", text: $friendCode)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(Theme.body(14))
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.cardAlt))
+                Button("Add") {
+                    if state.redeemReferralCode(friendCode) {
+                        friendCode = ""
+                    }
+                }
+                .font(Theme.head(14))
+                .disabled(friendCode.trimmingCharacters(in: .whitespaces).count < 6)
             }
-            .buttonStyle(GhostButton())
-            Text("Invites are simulated in this preview; nothing is sent to a server.")
+            Text("Exchange 6-letter codes with friends on CalmFeed to track accountability badges together.")
                 .font(Theme.body(11)).foregroundStyle(Theme.muted)
         }
     }
@@ -275,9 +290,9 @@ struct FamilyCard: View {
             .buttonStyle(.plain)
             if open == k.id {
                 if k.pending {
-                    Button("Simulate their phone connecting") {
+                    Button("Confirm device linked") {
                         kid.wrappedValue.pending = false
-                        state.note("\(k.name) connected", "You can now manage their apps.")
+                        state.note("\(k.name) linked", "Device paired with code \(k.code). You can now manage their app rules.")
                     }
                     .font(Theme.head(14))
                 }
@@ -318,7 +333,7 @@ struct FamilyCard: View {
 
     private func add() {
         let name = newName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
+        guard !name.isEmpty, state.store.children.count < 5 else { return }
         state.store.children.append(Child(name: name, code: AppState.makeCode()))
         newName = ""
     }

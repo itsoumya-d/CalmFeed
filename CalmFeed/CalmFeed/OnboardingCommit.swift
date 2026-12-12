@@ -1,4 +1,6 @@
 import SwiftUI
+import StoreKit
+import UIKit
 
 // MARK: - Sleep
 
@@ -52,37 +54,57 @@ struct SleepSetupPage: View {
     }
 }
 
-// MARK: - Screen Time (simulated)
+// MARK: - Reminders & Permissions
 
 struct ScreenTimePage: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.openURL) private var openURL
     let next: () -> Void
-    @State private var asking = false
+    @State private var requesting = false
+    @State private var permissionDenied = false
 
     var body: some View {
         OBPage {
-            OBTitle(text: "Connect Screen Time.", sub: "This lets CalmFeed lock the real apps. Your data never leaves your phone.")
-            Image(systemName: state.store.screenTimeConnected ? "checkmark.shield.fill" : "hourglass.circle.fill")
-                .font(.system(size: 90)).foregroundStyle(state.store.screenTimeConnected ? Theme.good : Theme.accent)
-                .frame(maxWidth: .infinity).padding(.vertical, 20)
+            OBTitle(text: "Enable gentle reminders.",
+                    sub: "CalmFeed sends local alerts for wind-down, focus timers, and Post Mode cutoffs. Your data never leaves your phone.")
+            Image(systemName: state.store.screenTimeConnected ? "checkmark.shield.fill" : "bell.badge.fill")
+                .font(.system(size: 86))
+                .foregroundStyle(state.store.screenTimeConnected ? Theme.good : Theme.accent)
+                .frame(maxWidth: .infinity).padding(.vertical, 18)
             Card {
-                Label("Simulated in this preview", systemImage: "info.circle")
+                Label("On-device only", systemImage: "lock.shield.fill")
                     .font(Theme.head(15))
-                Text("A real phone would show Apple's Screen Time permission here. This rebuild only pretends to connect.")
+                Text("Reminders are scheduled directly on your iPhone. For system-level app locks, you can also pair CalmFeed with Apple Screen Time in iOS Settings.")
                     .font(Theme.body(14)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if permissionDenied {
+                Button("Open iOS Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(GhostButton())
             }
         } footer: {
             if state.store.screenTimeConnected {
                 Button("Continue", action: next).buttonStyle(PrimaryButton(color: Theme.good))
             } else {
-                Button("Connect Screen Time") { asking = true }.buttonStyle(PrimaryButton())
+                Button(requesting ? "Requesting…" : "Allow notifications") {
+                    requesting = true
+                    Task {
+                        let granted = await NotificationService.shared.requestAuthorization()
+                        requesting = false
+                        if granted {
+                            state.store.screenTimeConnected = true
+                            NotificationService.shared.syncSchedules(for: state.store)
+                        } else {
+                            permissionDenied = true
+                        }
+                    }
+                }
+                .buttonStyle(PrimaryButton(enabled: !requesting))
+                .disabled(requesting)
+                Button("Continue without notifications", action: next).buttonStyle(GhostButton())
             }
-        }
-        .alert("\"CalmFeed\" Would Like to Access Screen Time", isPresented: $asking) {
-            Button("Don't Allow", role: .cancel) {}
-            Button("Continue") { state.store.screenTimeConnected = true }
-        } message: {
-            Text("Providing access lets CalmFeed see and limit your app use. (Simulated.)")
         }
     }
 }
@@ -133,7 +155,7 @@ struct ContractPage: View {
                 Text("I, the person holding this phone, commit to:").font(Theme.head(16))
                 promise("Using my apps on purpose, not by habit")
                 promise("Keeping the shield on")
-                promise("Giving my time to \(state.store.goals.first?.lowercased() ?? "what matters")")
+                promise("Giving my time to \(state.store.primaryGoal)")
                 Divider()
                 Text("Without this, I risk:").font(Theme.head(15))
                 promise("Losing hours I'll never get back", bad: true)
@@ -187,27 +209,35 @@ struct ContractPage: View {
     }
 }
 
-// MARK: - Reviews and paywall
+// MARK: - Why CalmFeed sticks & StoreKit 2 Pro Paywall
 
 struct ReviewsPage: View {
     let next: () -> Void
-    private let reviews: [(String, String)] = [
-        ("Got my evenings back", "I still talk to my friends. I just don't lose two hours to videos any more."),
-        ("My kids noticed first", "Dinner is quieter. In a good way."),
-        ("Finally sticks", "Other blockers I'd switch off in a minute. The hold and the waiting make me think twice.")
+    private let pillars: [(String, String, String)] = [
+        ("hand.raised.fill", "Intentional friction",
+         "Raising a daily limit requires typing a commitment sentence and waiting \(AppState.raiseWaitSeconds) seconds, giving impulse time to pass."),
+        ("rectangle.stack.fill", "Clean feeds, zero short-form traps",
+         "Open the people and messages you came for inside CalmFeed's filtered web view, with short-video shelves hidden and a live session clock."),
+        ("lock.shield.fill", "Private on your device",
+         "Your schedules, limits, badges, and sleep rules are stored locally on your phone with no tracking servers or ad profiles.")
     ]
+
     var body: some View {
         OBPage {
-            OBTitle(text: "You're not alone.", sub: "Over a million people use apps like this to take back their time.")
-            HStack(spacing: 4) {
-                ForEach(0..<5) { _ in Image(systemName: "star.fill").foregroundStyle(.yellow) }
-                Text("4.8 average").font(Theme.head(16)).padding(.leading, 6)
-            }
-            ForEach(reviews, id: \.0) { r in
+            OBTitle(text: "Built to actually stick.",
+                    sub: "Designed around calm defaults and honest friction rather than willpower alone.")
+            ForEach(pillars, id: \.1) { symbol, title, detail in
                 Card {
-                    Text(r.0).font(Theme.head(17))
-                    Text(r.1).font(Theme.body(15)).foregroundStyle(Theme.muted)
-                    Text("Sample review written for this preview").font(Theme.body(11)).foregroundStyle(Theme.muted.opacity(0.7))
+                    HStack(spacing: 12) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(Theme.accent))
+                        Text(title).font(Theme.head(17)).foregroundStyle(Theme.ink)
+                    }
+                    Text(detail).font(Theme.body(15)).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } footer: {
@@ -218,34 +248,111 @@ struct ReviewsPage: View {
 
 struct PaywallPage: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var storeKit: StoreKitManager
     let next: () -> Void
+    var isModal: Bool = false
+
     @State private var yearly = true
-    @State private var showPromo = false
+    @State private var legalDoc: LegalDoc? = nil
+    @State private var showOfferCode = false
+    @State private var restoreBanner: String? = nil
+
+    private var selectedProduct: Product? {
+        yearly ? (storeKit.yearlyProduct ?? storeKit.products.first)
+               : (storeKit.monthlyProduct ?? storeKit.products.last)
+    }
 
     var body: some View {
         OBPage {
-            OBTitle(text: "Unlock CalmFeed Pro", sub: "Try it free for 7 days. Cancel any time.")
+            OBTitle(text: "CalmFeed Pro",
+                    sub: "Support CalmFeed and unlock every pro feature with an optional subscription, or continue on the Free plan.")
             Card {
-                feature("All 8 apps, clean")
-                feature("Hard Mode and Sleep Mode")
-                feature("Family controls for up to 5 children")
-                feature("Weekly recap and every badge")
+                feature("All 8 clean-feed browsers & custom filters")
+                feature("Hard Mode and full Sleep Mode schedules")
+                feature("Family profiles for up to 5 children")
+                feature("Weekly recaps and all 12 milestone badges")
             }
-            plan(true, "Yearly", "$—.— / year", "Best value")
-            plan(false, "Monthly", "$—.— / month", nil)
-            Text("Prices are placeholders. Nothing is charged in this preview.")
-                .font(Theme.body(12)).foregroundStyle(Theme.muted)
-            if showPromo {
-                TextField("Promo code", text: $state.store.promoCode)
-                    .textInputAutocapitalization(.characters)
-                    .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
+
+            if storeKit.isLoading && storeKit.products.isEmpty {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading App Store plans…").font(Theme.body(14)).foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+            } else if !storeKit.products.isEmpty {
+                if let y = storeKit.yearlyProduct {
+                    plan(true, y.displayName.isEmpty ? "Yearly" : y.displayName,
+                         "\(y.displayPrice) / year", "Best value")
+                }
+                if let m = storeKit.monthlyProduct {
+                    plan(false, m.displayName.isEmpty ? "Monthly" : m.displayName,
+                         "\(m.displayPrice) / month", nil)
+                }
             } else {
-                Button("Have a promo code?") { showPromo = true }.buttonStyle(GhostButton())
+                Card {
+                    Label("App Store plans unavailable right now", systemImage: "wifi.exclamationmark")
+                        .font(Theme.head(15)).foregroundStyle(Theme.ink)
+                    Text(storeKit.statusMessage ?? "You can use CalmFeed on the Free plan now and upgrade anytime in Settings once connected to the App Store.")
+                        .font(Theme.body(13)).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Retry loading plans") {
+                        Task { await storeKit.loadProducts() }
+                    }
+                    .font(Theme.head(14)).foregroundStyle(Theme.accent)
+                }
             }
+
+            if let msg = restoreBanner ?? storeKit.statusMessage, !storeKit.products.isEmpty {
+                Text(msg).font(Theme.body(13)).foregroundStyle(Theme.accent)
+            }
+
+            Text("Payment is charged to your Apple Account at confirmation of purchase. Subscriptions renew automatically unless canceled at least 24 hours before the end of the current period. Manage or cancel anytime in Apple Account Settings.")
+                .font(Theme.body(11)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 14) {
+                Button("Restore purchases") {
+                    Task {
+                        let msg = await storeKit.restorePurchases()
+                        state.syncProEntitlement(storeKit.isPro)
+                        restoreBanner = msg
+                        if storeKit.isPro { next() }
+                    }
+                }
+                Button("Redeem code") { showOfferCode = true }
+                Spacer()
+                Button("Terms") { legalDoc = .terms }
+                Button("Privacy") { legalDoc = .privacy }
+            }
+            .font(Theme.body(12)).foregroundStyle(Theme.accent)
         } footer: {
-            Button("Start free trial") { state.store.isPro = true; next() }.buttonStyle(PrimaryButton())
-            Button("The free plan is fine", action: next).buttonStyle(GhostButton())
+            if let product = selectedProduct {
+                Button(storeKit.isPurchasing ? "Processing…" : "Subscribe · \(product.displayPrice)") {
+                    Task {
+                        let ok = await storeKit.purchase(product)
+                        state.syncProEntitlement(storeKit.isPro)
+                        if ok { next() }
+                    }
+                }
+                .buttonStyle(PrimaryButton(enabled: !storeKit.isPurchasing))
+                .disabled(storeKit.isPurchasing)
+            }
+            Button(isModal ? "Keep using Free plan" : "Continue with Free plan", action: next)
+                .buttonStyle(selectedProduct == nil ? AnyButtonStyle(PrimaryButton()) : AnyButtonStyle(GhostButton()))
         }
+        .task {
+            if storeKit.products.isEmpty {
+                await storeKit.loadProducts()
+            }
+        }
+        .offerCodeRedemption(isPresented: $showOfferCode) { _ in
+            Task {
+                await storeKit.refreshEntitlements()
+                state.syncProEntitlement(storeKit.isPro)
+            }
+        }
+        .sheet(item: $legalDoc) { doc in LegalDocumentSheet(doc: doc) }
     }
 
     private func feature(_ t: String) -> some View {
@@ -272,13 +379,24 @@ struct PaywallPage: View {
     }
 }
 
+/// Type-erased ButtonStyle helper for clean conditional button styling.
+private struct AnyButtonStyle: ButtonStyle {
+    private let makeBodyClosure: (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ style: S) {
+        self.makeBodyClosure = { AnyView(style.makeBody(configuration: $0)) }
+    }
+    func makeBody(configuration: Configuration) -> some View {
+        makeBodyClosure(configuration)
+    }
+}
+
 // MARK: - Building, try it
 
 struct BuildingPage: View {
     @EnvironmentObject var state: AppState
     let next: () -> Void
     @State private var progress = 0.0
-    private let tasks = ["Locking your apps", "Cleaning your feeds", "Setting your limits", "Preparing your sleep plan"]
+    private let tasks = ["Shielding your apps", "Applying feed filters", "Setting your limits", "Preparing your sleep plan"]
 
     var body: some View {
         VStack(spacing: 28) {
@@ -336,7 +454,7 @@ struct TryItPage: View {
                         .shadow(color: first.tint.opacity(0.5), radius: pulse ? 24 : 8)
                 }
                 .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true } }
-                Text("The real app stays locked. CalmFeed opens a calm version inside.")
+                Text("CalmFeed opens a calmer, filtered feed inside the app with a live timer.")
                     .font(Theme.body(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
@@ -348,7 +466,7 @@ struct TryItPage: View {
                 .font(Theme.head(18))
                 Card {
                     Label("Swipe left or right on Home", systemImage: "hand.draw.fill").font(Theme.head(16))
-                    Text("Left: blocking. Right: feed settings and family.").font(Theme.body(14)).foregroundStyle(Theme.muted)
+                    Text("Switch quickly between Home, Feeds, Limits, Sleep, and You.").font(Theme.body(14)).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()

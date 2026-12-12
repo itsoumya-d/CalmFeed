@@ -1,18 +1,19 @@
 # CalmFeed (Native iOS SwiftUI + Android Kotlin Jetpack Compose)
 
-CalmFeed is a native mobile app that calms social media—available in both **Swift (SwiftUI)** for iOS and **Kotlin (Jetpack Compose)** for Android.
-It uses its own name, wording, neutral app tiles, and colours, and copies no logos, photos, or long text from any third party.
+CalmFeed is a native mobile app that calms social media—built natively in **Swift (SwiftUI)** for iOS and **Kotlin (Jetpack Compose)** for Android.
+All schedules, daily limits, sleep boundaries, family setup, and Locked-In scores stay strictly on-device with zero tracking SDKs or ad networks.
 
-## Project layout
+## Project Layout
 
-- `CalmFeed/` — Native iOS app written in **Swift / SwiftUI** (Xcode 15+, iOS 17+).
-- `CalmFeedAndroid/` — Native Android app written in **Kotlin / Jetpack Compose** (Android Studio, AGP 8.7, Kotlin 2.1, minSdk 26, targetSdk 35).
+- `CalmFeed/` — Native iOS app in **Swift / SwiftUI** (Xcode 15+, iOS 17+, StoreKit 2, `WKWebView`, `UserNotifications`, `PrivacyInfo.xcprivacy`, 1024×1024 RGB `AppIcon`).
+- `CalmFeed/CalmFeedTests/` — XCTest unit tests for core state and compliance invariants.
+- `CalmFeedAndroid/` — Native Android app in **Kotlin / Jetpack Compose** (AGP 8.7, Kotlin 2.1, minSdk 26, targetSdk 35, Google Play Billing v7, Android `WebView`, `NotificationManager`, `CalmFeedWidgetProvider`, adaptive launcher icons, backup & data extraction rules).
 
-## Build
+## Build & Test
 
 ### iOS (Swift / SwiftUI)
 
-Needs Xcode 15+ and iOS 17.
+Requires Xcode 15+ and iOS 17+:
 
 ```sh
 cd CalmFeed
@@ -21,57 +22,47 @@ xcodebuild -project CalmFeed.xcodeproj -scheme CalmFeed \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-You can also open `CalmFeed/CalmFeed.xcodeproj` in Xcode and press Run. Every `.swift` file in `CalmFeed/CalmFeed/` is compiled automatically.
+Open `CalmFeed/CalmFeed.xcodeproj` in Xcode to run on Simulator or a signed iOS device.
 
 ### Android (Kotlin / Jetpack Compose)
 
-Open `CalmFeedAndroid/` in Android Studio (or run Gradle with JDK 17+):
+Open `CalmFeedAndroid/` in Android Studio (JDK 17+):
 
 ```sh
 cd CalmFeedAndroid
 gradle assembleDebug
 gradle testDebugUnitTest
+gradle bundleRelease
 ```
 
-## Launch flags
+## Debug Launch Flags (`DEBUG` builds only)
 
-### iOS (Scheme → Arguments)
+All test launch arguments/intent extras are gated behind `#if DEBUG` (iOS) and `BuildConfig.DEBUG` (Android) and are automatically disabled in Release builds.
 
-| Flag | Effect |
-|---|---|
-| `--fresh` | Start with empty saved data (first run) |
-| `--skip-setup` | Mark setup as finished and go straight to the main app |
-| `--tour` | Skip setup and start the five-stop tour of the main app |
-| `--step N` | Open the setup flow at step N |
-| `--tab home\|feeds\|limits\|sleep\|you` | Open the main app on that tab |
-| `--open settings\|inbox` | Open the You tab with that sheet showing |
+- **iOS (Scheme → Arguments):** `--fresh`, `--skip-setup`, `--tour`, `--step N`, `--tab home|feeds|limits|sleep|you`, `--open settings|inbox`
+- **Android (`adb shell am start -n app.craftanything.calmfeed/.MainActivity`):** `--ez fresh true`, `--ez skip_setup true`, `--ez tour true`, `--ei step N`, `--es tab home|feeds|limits|sleep|you`, `--es open settings|inbox`
 
-### Android (Intent Extras)
+## Core Capabilities (iOS & Android)
 
-Pass equivalent extras via `adb shell am start -n app.craftanything.calmfeed/.MainActivity`:
-- `--ez fresh true`
-- `--ez skip_setup true`
-- `--ez tour true`
-- `--ei step N`
-- `--es tab home|feeds|limits|sleep|you`
-- `--es open settings|inbox`
+- **Clean Feeds (`WKWebView` / Android `WebView` + Offline Calm Reader):** HTTPS-only allowlisted clean web feeds for 8 platforms with customizable distraction filters (short videos always filtered, plus ads, stories, comments, Explore, messages-only, and greyscale), plus one-tap toggle to offline Calm Reader and Settings → *Sign out of feeds* cookie/session wipe.
+- **Limits, Focus, Post Mode & Sleep:** 15–120 minute Focus sessions, Post Mode (capped at 2 × 5-minute breaks/day in Hard Mode, resetting at midnight), daily limits with a typed-sentence + 60-second wait gate to raise/remove, Downtime, and Sleep Mode (bedtime, wind-down, wake time, morning calm with 11:00 AM safety cutoff).
+- **Hard Mode & Commitment Friction:** Slide-to-enable Hard Mode, 10-second two-finger hold to disable Hard Mode, 5-second two-finger hold to deactivate CalmFeed, and signed commitment contract during onboarding.
+- **Subscriptions:** Real **StoreKit 2** (iOS) and **Google Play Billing v7** (Android) subscriptions with Restore Purchases, Manage Subscriptions, and full auto-renewal disclosures.
+  - Yearly product ID: `calmfeed_pro_yearly`
+  - Monthly product ID: `calmfeed_pro_monthly`
+- **Notifications, Legal & Widgets:** Real native notification permissions (`UNUserNotificationCenter` / `POST_NOTIFICATIONS`), tappable on-device Privacy Policy & Terms of Service sheets on Splash, Paywall, and Settings, plus a native Android Home Screen `AppWidgetProvider` (`CalmFeedWidgetProvider`).
 
-## What's in both apps
+## Store Submission Checklist
 
-- **33-step Setup flow:** story pages, three evidence cards, swipeable quote cards, audience selector (me, family, or child with 6-character parent code), goals, daily hours & age calculator, lifetime cost & 52×80 life-in-weeks dot grid, "with that time you could…" scale comparisons, app selection, feature comparison, sleep schedule, simulated system permission, 3-step picker practice, home-screen removal practice, Hard Mode slide-to-confirm, signed commitment contract with 5-second two-finger hold pad, reviews, plans with free option, Home Screen widget showcase, setup builder, and first-try preview.
-- **Five-stop post-setup tour:** spotlight cutout over the bottom bar (Home, Feeds, Limits, Sleep, You) with Next / Skip tour, followed by the try-an-app card on Home.
-- **Home Screen widgets (preview only):** interactive mock Home Screen with Locked-in ring, Ad blocker, and wide Downtime widgets plus a 4-step walkthrough.
-- **Look (Settings):** Automatic, Light, or Dark appearance and three app-tile styles (Colour, Light, Modern) with live previews.
-- **Home:** Locked-in score ring, 42-minute daily goal bar, 7-day bar chart, shield switch, interactive app grid with long-press menu, App jail, and today's slips.
-- **Feeds:** clean feeds for 8 platforms with per-platform toggles (ads, suggested posts, AI posts, comments, stories, Explore, messages only, greyscale) and always-removed short videos (Reels/Shorts/Spotlight).
-- **Limits:** 15–120 minute Focus sessions, Post Mode (2 × 5-minute breaks/day in Hard Mode, resetting at midnight), daily limits with a typed-sentence + 60-second wait gate to raise/remove, and Downtime.
-- **Sleep:** bedtime, wake time (06:00–11:00 safety cutoff), wind-down and morning lock (0–240 minutes), and a 24-hour timeline strip.
-- **You & Settings:** weekly recap, 12 badges, friend invites, Family controls (up to 5 children), Inbox, Hard Mode (slide to enable, 10-second two-finger hold to disable), and turn-off hold (5 seconds).
+### Apple App Store Connect
+1. Set your **Development Team** and unique **Bundle Identifier** in `CalmFeed.xcodeproj`.
+2. Create an auto-renewable subscription group in App Store Connect with product IDs `calmfeed_pro_yearly` and `calmfeed_pro_monthly` (matching `StoreKitManager.productIDs` in `StoreServices.swift`).
+3. Add a hosted Privacy Policy URL matching the in-app Privacy Policy and fill out App Privacy (**Data Not Collected**).
+4. Archive and upload via Xcode Organizer; `PrivacyInfo.xcprivacy`, `ITSAppUsesNonExemptEncryption = NO`, and the non-alpha 1024×1024 `AppIcon` are already configured.
 
-## Swift optimizations applied
-
-- **Background debounced JSON persistence** in `AppState` with shared `JSONEncoder`/`JSONDecoder` and immediate `scenePhase` foreground/background flush so typing and slider drags never stall the main thread.
-- **Adaptive clock ticking** so `@Published var now` only triggers 1-second SwiftUI redraws when a live countdown or clean feed is active, cutting idle CPU and battery drain.
-- **Zero-CPU idle `HoldPad` & structured `.task` in `BuildingPage`**, eliminating continuous 20Hz `Timer.publish` leaks and uncancelled async callbacks.
-- **Batched 3-path Canvas rendering** in `LifeWeeksPage` (3 draw calls instead of 4,160 per frame) and cached `DateFormatter`s (`ThemeDateFormatters`) replacing per-render allocations in `YouPage`.
-- **UI/UX bug fixes:** separated nested `Button`-in-`Button` on `FeedsPage`, fixed `InboxSheet` newest-first ordering, and fixed multi-stroke separation on `ContractPage`.
+### Google Play Console
+1. Configure a release signing keystore (`signingConfigs.release`) and unique `applicationId` in `CalmFeedAndroid/app/build.gradle.kts`.
+2. Create matching subscriptions `calmfeed_pro_yearly` and `calmfeed_pro_monthly` in Google Play Console → Monetize → Subscriptions.
+3. Host your Privacy Policy URL and complete the **Data Safety** declaration (on-device storage only; no personal data collected or shared; billing handled by Google Play).
+4. In **App Content → Permissions**, note that `PACKAGE_USAGE_STATS` is optional and shown only after an explicit in-app prominent disclosure (or remove the `PACKAGE_USAGE_STATS` permission line from `AndroidManifest.xml` if you prefer not to request optional Usage Access review).
+5. Build the signed Android App Bundle (`gradle bundleRelease`) and upload to Play Console.

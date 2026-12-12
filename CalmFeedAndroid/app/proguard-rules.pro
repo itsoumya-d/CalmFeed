@@ -13,3 +13,6 @@
 -keepclasseswithmembers class app.craftanything.calmfeed.model.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep class app.craftanything.calmfeed.widget.CalmFeedWidgetProvider { *; }
+-keep class com.android.billingclient.** { *; }
+-keep class com.android.vending.billing.** { *; }

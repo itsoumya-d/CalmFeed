@@ -35,14 +35,17 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Photo
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.craftanything.calmfeed.model.FeedToggle
 import app.craftanything.calmfeed.model.Platform
+import app.craftanything.calmfeed.model.Store
+import app.craftanything.calmfeed.services.CleanWebView
 import app.craftanything.calmfeed.state.AppState
 import app.craftanything.calmfeed.state.CalmFeedEngine
 import app.craftanything.calmfeed.ui.main.LockBanner
@@ -248,7 +253,7 @@ fun FeedsPage(state: AppState) {
         }
 
         Text(
-            text = "CalmFeed shows a simulated feed here. Signing in to the real apps isn't possible in this preview.",
+            text = "Clean feeds load directly over HTTPS inside CalmFeed with your chosen filters applied. Switch between Live Web and Calm Reader anytime.",
             style = CalmTheme.body(12.sp),
             color = CalmTheme.colors.muted
         )
@@ -264,6 +269,10 @@ fun CleanFeedScreen(state: AppState, platform: Platform) {
 
     var startUsed by remember(platform) { mutableIntStateOf(CalmFeedEngine.usedSeconds(store, platform)) }
     var tab by remember(platform) { mutableIntStateOf(0) }
+    var useLiveWeb by remember(platform) { mutableStateOf(true) }
+    var reloadToken by remember(platform) { mutableIntStateOf(0) }
+    var webLoading by remember(platform) { mutableStateOf(false) }
+    var webError by remember(platform) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(platform) {
         startUsed = CalmFeedEngine.usedSeconds(state.store.value, platform)
@@ -276,6 +285,14 @@ fun CleanFeedScreen(state: AppState, platform: Platform) {
     val hideComments = CalmFeedEngine.isToggleOn(store, platform, FeedToggle.COMMENTS)
     val hideExplore = CalmFeedEngine.isToggleOn(store, platform, FeedToggle.EXPLORE)
     val blockReason = CalmFeedEngine.feedBlockReason(store, platform, now)
+
+    val effectiveTab = when {
+        messagesOnly -> 2
+        searchOnly -> 1
+        else -> tab
+    }
+    val targetUrl = remember(platform, effectiveTab) { platform.webUrl(effectiveTab) }
+    val cssRules = remember(platform, store.feedOn) { buildFilterCss(store, platform) }
 
     val posts = remember(platform, store.feedOn) {
         SampleFeed.posts(platform).filter { post ->
@@ -318,7 +335,7 @@ fun CleanFeedScreen(state: AppState, platform: Platform) {
                     .background(CalmTheme.colors.background)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -339,17 +356,83 @@ fun CleanFeedScreen(state: AppState, platform: Platform) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(platform.displayName, style = CalmTheme.head(17.sp), color = CalmTheme.colors.ink)
                     Text(
-                        text = "Clean feed · ${platform.shortForm} removed",
+                        text = if (useLiveWeb) "Live clean web · ${platform.shortForm} filtered" else "Calm Reader · ${platform.shortForm} removed",
                         style = CalmTheme.body(11.sp),
-                        color = CalmTheme.colors.muted
+                        color = CalmTheme.colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(CalmTheme.colors.card)
+                        .clickable {
+                            useLiveWeb = !useLiveWeb
+                            webError = null
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (useLiveWeb) "Reader" else "Live Web",
+                        style = CalmTheme.caps(11.sp),
+                        color = CalmTheme.colors.accent
+                    )
+                }
+                if (useLiveWeb) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(CalmTheme.colors.card)
+                            .clickable {
+                                webError = null
+                                reloadToken += 1
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Reload feed",
+                            tint = CalmTheme.colors.ink,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (useLiveWeb && webLoading && blockReason == null) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = CalmTheme.colors.accent,
+                    trackColor = CalmTheme.colors.cardAlt
+                )
             }
 
             // Content
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     blockReason != null -> BlockedFeedBody(platform, blockReason) { state.openFeed(null) }
+                    useLiveWeb && webError != null -> WebErrorBody(
+                        message = webError!!,
+                        onRetry = {
+                            webError = null
+                            reloadToken += 1
+                        },
+                        onSwitchReader = {
+                            webError = null
+                            useLiveWeb = false
+                        }
+                    )
+                    useLiveWeb -> CleanWebView(
+                        url = targetUrl,
+                        allowedHosts = platform.allowedHosts,
+                        cssRules = cssRules,
+                        reloadToken = reloadToken,
+                        onLoadingChange = { webLoading = it },
+                        onErrorChange = { webError = it },
+                        modifier = Modifier.fillMaxSize()
+                    )
                     messagesOnly || tab == 2 -> MessagesFeedBody(messagesOnly)
                     searchOnly || tab == 1 -> SearchFeedBody(platform, hideExplore || searchOnly)
                     else -> FollowingFeedBody(
@@ -377,7 +460,7 @@ fun CleanFeedScreen(state: AppState, platform: Platform) {
             }
         }
 
-        // Corner timer chip
+        // Corner timer chip (positioned below header bar to avoid overlapping Reader/Reload actions)
         if (store.timerOverlay && blockReason == null) {
             val usedSec = CalmFeedEngine.usedSeconds(store, platform)
             val shown = if (store.timerPerDay) usedSec else max(0, usedSec - startUsed)
@@ -386,9 +469,9 @@ fun CleanFeedScreen(state: AppState, platform: Platform) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 14.dp, end = 16.dp)
+                    .padding(top = 64.dp, end = 14.dp)
                     .clip(CircleShape)
-                    .background(CalmTheme.colors.card.copy(alpha = 0.9f))
+                    .background(CalmTheme.colors.card.copy(alpha = 0.92f))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -407,6 +490,62 @@ fun CleanFeedScreen(state: AppState, platform: Platform) {
         }
         StateAlertDialog(state = state, hostId = "cleanFeed")
     }
+}
+
+@Composable
+private fun WebErrorBody(
+    message: String,
+    onRetry: () -> Unit,
+    onSwitchReader: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.WifiOff,
+            contentDescription = null,
+            tint = CalmTheme.colors.muted,
+            modifier = Modifier.size(44.dp)
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Text("Connection unavailable", style = CalmTheme.head(20.sp), color = CalmTheme.colors.ink)
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = message,
+            style = CalmTheme.body(14.sp),
+            color = CalmTheme.colors.muted,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+        PrimaryButton(text = "Retry", onClick = onRetry)
+        Spacer(modifier = Modifier.height(8.dp))
+        GhostButton(text = "Switch to Calm Reader", onClick = onSwitchReader)
+    }
+}
+
+private fun buildFilterCss(store: Store, platform: Platform): String {
+    val rules = mutableListOf(
+        "a[href*='/reels'], a[href*='/shorts'], ytm-reel-shelf-renderer, ytd-reel-shelf-renderer { display: none !important; }"
+    )
+    if (CalmFeedEngine.isToggleOn(store, platform, FeedToggle.ADS)) {
+        rules += "[data-testid='placementTracking'], ytm-promoted-sparkles-web-renderer, shreddit-ad-post { display: none !important; }"
+    }
+    if (CalmFeedEngine.isToggleOn(store, platform, FeedToggle.STORIES)) {
+        rules += "[aria-label*='Stories'], [data-testid='stories_tray'] { display: none !important; }"
+    }
+    if (CalmFeedEngine.isToggleOn(store, platform, FeedToggle.EXPLORE) ||
+        CalmFeedEngine.isToggleOn(store, platform, FeedToggle.POPULAR)
+    ) {
+        rules += "a[href*='/explore'], a[href*='/r/popular'] { display: none !important; }"
+    }
+    if (CalmFeedEngine.isToggleOn(store, platform, FeedToggle.COMMENTS)) {
+        rules += "ytm-comment-section-renderer, [data-testid='comments-section'] { display: none !important; }"
+    }
+    return rules.joinToString("\n")
 }
 
 @Composable
@@ -619,7 +758,7 @@ private fun BlockedFeedBody(platform: Platform, reason: String, onClose: () -> U
     }
 }
 
-// MARK: - Placeholder content (CalmFeed's own neutral sample posts)
+// MARK: - Calm Reader offline sample entries
 
 data class SamplePost(
     val id: Int,

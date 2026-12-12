@@ -1,5 +1,12 @@
 package app.craftanything.calmfeed.ui.onboarding
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -28,29 +35,29 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
-import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,10 +79,20 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.craftanything.calmfeed.model.Platform
+import app.craftanything.calmfeed.services.LegalDoc
+import app.craftanything.calmfeed.services.LegalDocumentDialog
+import app.craftanything.calmfeed.services.LocalBillingManager
+import app.craftanything.calmfeed.services.NotificationHelper
+import app.craftanything.calmfeed.services.PlayBillingManager
+import app.craftanything.calmfeed.services.UsageAccessHelper
 import app.craftanything.calmfeed.state.AppState
 import app.craftanything.calmfeed.state.CalmFeedEngine
 import app.craftanything.calmfeed.ui.pages.StepCircleButton
@@ -92,6 +109,12 @@ import app.craftanything.calmfeed.ui.theme.timeString
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.min
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 // MARK: - Sleep setup
 
@@ -178,62 +201,131 @@ private fun SetupMinutesRow(label: String, value: Int, onSet: (Int) -> Unit) {
     }
 }
 
-// MARK: - Screen Time / Usage Access (simulated)
+// MARK: - Device Permissions (Notifications + Optional Usage Access)
 
 @Composable
 fun ScreenTimePage(state: AppState, onNext: () -> Unit) {
-    val store by state.store.collectAsState()
-    var asking by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notifAllowed by remember { mutableStateOf(NotificationHelper.isEnabled(context)) }
+    var usageAllowed by remember { mutableStateOf(UsageAccessHelper.hasUsageAccess(context)) }
+    var showUsageDisclosure by remember { mutableStateOf(false) }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifAllowed = granted || NotificationHelper.isEnabled(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifAllowed = NotificationHelper.isEnabled(context)
+                val granted = UsageAccessHelper.hasUsageAccess(context)
+                usageAllowed = granted
+                state.updateStore { it.copy(screenTimeConnected = granted) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     OBPage(
         footer = {
-            if (store.screenTimeConnected) {
-                PrimaryButton("Continue", color = CalmTheme.colors.good, onClick = onNext)
+            if (!notifAllowed) {
+                PrimaryButton("Enable reminders", onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        NotificationHelper.openNotificationSettings(context)
+                    }
+                })
+                GhostButton("Continue without reminders", onClick = onNext)
             } else {
-                PrimaryButton("Connect App Blocking", onClick = { asking = true })
+                PrimaryButton("Continue", color = CalmTheme.colors.good, onClick = onNext)
             }
         }
     ) {
-        OBTitle("Connect App Blocking.", "This lets CalmFeed lock the real apps. Your data never leaves your phone.")
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (store.screenTimeConnected) Icons.Rounded.Security else Icons.Rounded.HourglassTop,
-                contentDescription = null,
-                tint = if (store.screenTimeConnected) CalmTheme.colors.good else CalmTheme.colors.accent,
-                modifier = Modifier.size(92.dp)
-            )
+        OBTitle(
+            "Stay gently on track.",
+            "Optional permissions let CalmFeed alert you when focus or bedtime begins. Everything stays on your device."
+        )
+        CalmCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = null,
+                    tint = if (notifAllowed) CalmTheme.colors.good else CalmTheme.colors.accent,
+                    modifier = Modifier.size(28.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Reminders & Timers", style = CalmTheme.head(16.sp), color = CalmTheme.colors.ink)
+                    Text(
+                        text = if (notifAllowed) "Enabled for focus, Post Mode, and wind-down."
+                        else "Notify you when Post Mode ends or bedtime wind-down starts.",
+                        style = CalmTheme.body(13.sp),
+                        color = CalmTheme.colors.muted
+                    )
+                }
+                if (notifAllowed) Pill("ON", color = CalmTheme.colors.good)
+            }
         }
         CalmCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = CalmTheme.colors.accent)
-                Text("Simulated in this preview", style = CalmTheme.head(15.sp), color = CalmTheme.colors.ink)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Security,
+                    contentDescription = null,
+                    tint = if (usageAllowed) CalmTheme.colors.good else CalmTheme.colors.muted,
+                    modifier = Modifier.size(28.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Android Usage Access (Optional)", style = CalmTheme.head(16.sp), color = CalmTheme.colors.ink)
+                    Text(
+                        text = if (usageAllowed) "Granted on this device."
+                        else "Used strictly on-device if you'd like CalmFeed to reference Android app usage.",
+                        style = CalmTheme.body(13.sp),
+                        color = CalmTheme.colors.muted
+                    )
+                }
+                Text(
+                    text = if (usageAllowed) "Manage" else "Set up",
+                    style = CalmTheme.head(14.sp),
+                    color = CalmTheme.colors.accent,
+                    modifier = Modifier
+                        .clickable {
+                            if (usageAllowed) UsageAccessHelper.openUsageAccessSettings(context)
+                            else showUsageDisclosure = true
+                        }
+                        .padding(6.dp)
+                )
             }
-            Text(
-                text = "A production build requests Android Usage Access & Overlay permissions here. This preview simulates connecting locally.",
-                style = CalmTheme.body(14.sp),
-                color = CalmTheme.colors.muted
-            )
         }
     }
 
-    if (asking) {
+    if (showUsageDisclosure) {
         AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("\"CalmFeed\" Would Like App Usage Access", style = CalmTheme.head()) },
-            text = { Text("Providing access lets CalmFeed see and limit your app use. (Simulated.)", style = CalmTheme.body()) },
+            onDismissRequest = { showUsageDisclosure = false },
+            title = { Text("Optional Usage Access", style = CalmTheme.head()) },
+            text = {
+                Text(
+                    "CalmFeed can optionally read Android Usage Access solely on your device to help track time in your chosen apps. Usage data is never collected, shared, or sent off your phone.",
+                    style = CalmTheme.body()
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    asking = false
-                    state.updateStore { it.copy(screenTimeConnected = true) }
-                }) { Text("Continue", color = CalmTheme.colors.accent) }
+                    showUsageDisclosure = false
+                    UsageAccessHelper.openUsageAccessSettings(context)
+                }) { Text("Open Android Settings", color = CalmTheme.colors.accent) }
             },
             dismissButton = {
-                TextButton(onClick = { asking = false }) { Text("Don't Allow") }
+                TextButton(onClick = { showUsageDisclosure = false }) { Text("Not now") }
             }
         )
     }
@@ -301,7 +393,7 @@ fun ContractPage(state: AppState, onNext: () -> Unit) {
             Text("I, the person holding this phone, commit to:", style = CalmTheme.head(16.sp), color = CalmTheme.colors.ink)
             PromiseRow("Using my apps on purpose, not by habit", bad = false)
             PromiseRow("Keeping the shield on", bad = false)
-            PromiseRow("Giving my time to ${store.goals.firstOrNull()?.lowercase(Locale.getDefault()) ?: "what matters"}", bad = false)
+            PromiseRow("Giving my time to ${store.primaryGoal.lowercase(Locale.getDefault())}", bad = false)
             HorizontalDivider(color = CalmTheme.colors.cardAlt)
             Text("Without this, I risk:", style = CalmTheme.head(15.sp), color = CalmTheme.colors.ink)
             PromiseRow("Losing hours I'll never get back", bad = true)
@@ -393,35 +485,42 @@ private fun PromiseRow(text: String, bad: Boolean) {
     }
 }
 
-// MARK: - Reviews & Paywall
+// MARK: - Why CalmFeed Works & Google Play Billing Paywall
 
 @Composable
 fun ReviewsPage(onNext: () -> Unit) {
-    val reviews = remember {
+    val pillars = remember {
         listOf(
-            "Got my evenings back" to "I still talk to my friends. I just don't lose two hours to videos any more.",
-            "My kids noticed first" to "Dinner is quieter. In a good way.",
-            "Finally sticks" to "Other blockers I'd switch off in a minute. The hold and the waiting make me think twice."
+            Triple(
+                Icons.Rounded.ViewAgenda,
+                "Clean feeds, not cold turkey",
+                "Keep messages, search, and the people you follow while filtering out endless short videos and recommended clutter."
+            ),
+            Triple(
+                Icons.Rounded.Timer,
+                "Friction that helps you pause",
+                "Two-finger holds, Hard Mode boundaries, and intentional timers break automatic thumb habits before an hour disappears."
+            ),
+            Triple(
+                Icons.Rounded.PrivacyTip,
+                "Private on your device",
+                "Your daily limits, sleep schedules, and Locked-In scores stay on this phone—no tracking profiles, no ad network SDKs."
+            )
         )
     }
 
     OBPage(footer = { PrimaryButton("Continue", onClick = onNext) }) {
-        OBTitle("You're not alone.", "Over a million people use apps like this to take back their time.")
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(5) {
-                Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFFFC107), modifier = Modifier.size(20.dp))
-            }
-            Text("4.8 average", style = CalmTheme.head(16.sp), color = CalmTheme.colors.ink, modifier = Modifier.padding(start = 6.dp))
-        }
-        reviews.forEach { (title, body) ->
+        OBTitle("Built to actually stick.", "Three small shifts that make staying off endless feeds feel natural.")
+        pillars.forEach { (icon, title, body) ->
             CalmCard {
-                Text(title, style = CalmTheme.head(17.sp), color = CalmTheme.colors.ink)
-                Text(body, style = CalmTheme.body(15.sp), color = CalmTheme.colors.muted)
-                Text(
-                    text = "Sample review written for this preview",
-                    style = CalmTheme.body(11.sp),
-                    color = CalmTheme.colors.muted.copy(alpha = 0.7f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(icon, contentDescription = null, tint = CalmTheme.colors.accent, modifier = Modifier.size(22.dp))
+                    Text(title, style = CalmTheme.head(17.sp), color = CalmTheme.colors.ink)
+                }
+                Text(body, style = CalmTheme.body(14.sp), color = CalmTheme.colors.muted)
             }
         }
     }
@@ -429,26 +528,101 @@ fun ReviewsPage(onNext: () -> Unit) {
 
 @Composable
 fun PaywallPage(state: AppState, onNext: () -> Unit) {
-    val store by state.store.collectAsState()
+    val context = LocalContext.current
+    val billingManager = LocalBillingManager.current
+    val products by (billingManager?.products?.collectAsState() ?: remember { mutableStateOf(emptyMap()) })
+    val isPro by (billingManager?.isPro?.collectAsState() ?: remember { mutableStateOf(false) })
+    val isLoading by (billingManager?.isLoading?.collectAsState() ?: remember { mutableStateOf(false) })
+    val statusMessage by (billingManager?.statusMessage?.collectAsState() ?: remember { mutableStateOf<String?>(null) })
+
     var yearly by remember { mutableStateOf(true) }
-    var showPromo by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDoc?>(null) }
+
+    LaunchedEffect(billingManager) {
+        billingManager?.connect()
+    }
+
+    LaunchedEffect(isPro) {
+        if (isPro) {
+            state.syncProEntitlement(true)
+            onNext()
+        }
+    }
+
+    val yearlyPrice = remember(products) {
+        billingManager?.formattedPrice(PlayBillingManager.YEARLY_ID)?.let { "$it / year" }
+            ?: "Yearly plan via Google Play"
+    }
+    val monthlyPrice = remember(products) {
+        billingManager?.formattedPrice(PlayBillingManager.MONTHLY_ID)?.let { "$it / month" }
+            ?: "Monthly plan via Google Play"
+    }
+    val selectedId = if (yearly) PlayBillingManager.YEARLY_ID else PlayBillingManager.MONTHLY_ID
+    val hasPlayProducts = products.containsKey(selectedId)
 
     OBPage(
         footer = {
-            PrimaryButton("Start free trial", onClick = {
-                state.updateStore { it.copy(isPro = true) }
-                onNext()
-            })
-            GhostButton("The free plan is fine", onClick = onNext)
+            PrimaryButton(
+                text = if (isLoading) "Loading Google Play…" else "Subscribe with Google Play",
+                enabled = !isLoading,
+                onClick = {
+                    val activity = context.findActivity()
+                    if (billingManager == null || activity == null) {
+                        state.showAlert(
+                            "Google Play unavailable",
+                            "Google Play Billing isn't available on this device right now."
+                        )
+                    } else if (!hasPlayProducts) {
+                        billingManager.queryProducts()
+                        state.showAlert(
+                            "Subscription unavailable",
+                            "CalmFeed Pro plans couldn't be fetched from Google Play yet. You can continue on the Free plan anytime."
+                        )
+                    } else {
+                        billingManager.launchPurchase(activity, selectedId)
+                    }
+                }
+            )
+            GhostButton("Continue with Free plan", onClick = onNext)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Restore purchases",
+                    style = CalmTheme.body(12.sp),
+                    color = CalmTheme.colors.accent,
+                    modifier = Modifier.clickable {
+                        billingManager?.restorePurchases { active, message ->
+                            state.showAlert("Restore purchases", message)
+                            if (active) onNext()
+                        }
+                    }.padding(4.dp)
+                )
+                Text("·", style = CalmTheme.body(12.sp), color = CalmTheme.colors.muted)
+                Text(
+                    text = "Terms",
+                    style = CalmTheme.body(12.sp),
+                    color = CalmTheme.colors.muted,
+                    modifier = Modifier.clickable { activeLegalDoc = LegalDoc.TERMS }.padding(4.dp)
+                )
+                Text("·", style = CalmTheme.body(12.sp), color = CalmTheme.colors.muted)
+                Text(
+                    text = "Privacy",
+                    style = CalmTheme.body(12.sp),
+                    color = CalmTheme.colors.muted,
+                    modifier = Modifier.clickable { activeLegalDoc = LegalDoc.PRIVACY }.padding(4.dp)
+                )
+            }
         }
     ) {
-        OBTitle("Unlock CalmFeed Pro", "Try it free for 7 days. Cancel any time.")
+        OBTitle("CalmFeed Pro", "Support independent development and unlock every tool.")
         CalmCard {
             listOf(
-                "All 8 apps, clean",
-                "Hard Mode and Sleep Mode",
-                "Family controls for up to 5 children",
-                "Weekly recap and every badge"
+                "All 8 supported apps with custom clean-feed filters",
+                "Hard Mode and Sleep Mode protection",
+                "Family controls for up to 5 child profiles",
+                "Weekly recaps and all 12 milestone badges"
             ).forEach { feat ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Check, contentDescription = null, tint = CalmTheme.colors.good, modifier = Modifier.size(18.dp))
@@ -456,21 +630,22 @@ fun PaywallPage(state: AppState, onNext: () -> Unit) {
                 }
             }
         }
-        PlanOption(selected = yearly, title = "Yearly", price = "$—.— / year", tag = "Best value") { yearly = true }
-        PlanOption(selected = !yearly, title = "Monthly", price = "$—.— / month", tag = null) { yearly = false }
-        Text("Prices are placeholders. Nothing is charged in this preview.", style = CalmTheme.body(12.sp), color = CalmTheme.colors.muted)
-        if (showPromo) {
-            OutlinedTextField(
-                value = store.promoCode,
-                onValueChange = { v -> state.updateStore { it.copy(promoCode = v.uppercase(Locale.US)) } },
-                placeholder = { Text("Promo code") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
-        } else {
-            GhostButton("Have a promo code?", onClick = { showPromo = true })
+        PlanOption(selected = yearly, title = "Yearly", price = yearlyPrice, tag = "Best value") { yearly = true }
+        PlanOption(selected = !yearly, title = "Monthly", price = monthlyPrice, tag = null) { yearly = false }
+
+        statusMessage?.let { msg ->
+            Text(text = msg, style = CalmTheme.body(12.sp), color = CalmTheme.colors.warn)
         }
+
+        Text(
+            text = "Payment is charged to your Google Play account upon confirmation. Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current billing period in Google Play → Payments & subscriptions.",
+            style = CalmTheme.body(11.sp),
+            color = CalmTheme.colors.muted
+        )
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(doc = doc, onDismiss = { activeLegalDoc = null })
     }
 }
 

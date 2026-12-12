@@ -3,17 +3,23 @@ import SwiftUI
 @main
 struct CalmFeedApp: App {
     @StateObject private var state = AppState()
+    @StateObject private var storeKit = StoreKitManager()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(state)
+                .environmentObject(storeKit)
                 .dynamicTypeSize(state.store.largerText ? .xxLarge : .large)
+                .onChange(of: storeKit.isPro) { _, active in
+                    state.syncProEntitlement(active)
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
                         state.refreshOnForeground()
+                        Task { await storeKit.refreshEntitlements() }
                     case .inactive, .background:
                         state.saveNow()
                     @unknown default:

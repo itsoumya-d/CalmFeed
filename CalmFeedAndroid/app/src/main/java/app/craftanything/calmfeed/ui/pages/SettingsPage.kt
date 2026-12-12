@@ -1,5 +1,7 @@
 package app.craftanything.calmfeed.ui.pages
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,11 +36,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.craftanything.calmfeed.BuildConfig
+import app.craftanything.calmfeed.services.CleanFeedWebStore
+import app.craftanything.calmfeed.services.LegalDoc
+import app.craftanything.calmfeed.services.LegalDocumentDialog
+import app.craftanything.calmfeed.services.LocalBillingManager
+import app.craftanything.calmfeed.services.NotificationHelper
+import app.craftanything.calmfeed.services.UsageAccessHelper
 import app.craftanything.calmfeed.state.AppState
 import app.craftanything.calmfeed.state.CalmFeedEngine
+import app.craftanything.calmfeed.ui.onboarding.PaywallPage
 import app.craftanything.calmfeed.ui.onboarding.WidgetsSettingsCard
 import app.craftanything.calmfeed.ui.theme.CalmCard
 import app.craftanything.calmfeed.ui.theme.CalmTheme
@@ -56,10 +73,35 @@ fun SettingsPage(
     onDismiss: () -> Unit
 ) {
     val store by state.store.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val billingManager = LocalBillingManager.current
+
     var confirmReset by remember { mutableStateOf(false) }
     var confirmSetup by remember { mutableStateOf(false) }
     var showHardOff by remember { mutableStateOf(false) }
     var showDeactivate by remember { mutableStateOf(false) }
+    var showPaywall by remember { mutableStateOf(false) }
+    var showUsageDisclosure by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDoc?>(null) }
+
+    var usageGranted by remember { mutableStateOf(UsageAccessHelper.hasUsageAccess(context)) }
+    var notificationsOn by remember { mutableStateOf(NotificationHelper.isEnabled(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = UsageAccessHelper.hasUsageAccess(context)
+                usageGranted = granted
+                notificationsOn = NotificationHelper.isEnabled(context)
+                if (granted != state.store.value.screenTimeConnected) {
+                    state.updateStore { it.copy(screenTimeConnected = granted) }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
@@ -141,24 +183,24 @@ fun SettingsPage(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("App Blocking Access", style = CalmTheme.body(16.sp), color = CalmTheme.colors.ink)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Android Usage Access", style = CalmTheme.body(16.sp), color = CalmTheme.colors.ink)
                         Text(
-                            text = if (store.screenTimeConnected) "Connected (simulated)" else "Not connected",
+                            text = if (usageGranted) "Granted on this device" else "Optional · Not granted",
                             style = CalmTheme.body(13.sp),
-                            color = if (store.screenTimeConnected) CalmTheme.colors.good else CalmTheme.colors.warn
+                            color = if (usageGranted) CalmTheme.colors.good else CalmTheme.colors.muted
                         )
                     }
                     Text(
-                        text = if (store.screenTimeConnected) "Disconnect" else "Connect",
+                        text = if (usageGranted) "Manage" else "Set up",
                         style = CalmTheme.head(15.sp),
                         color = CalmTheme.colors.accent,
                         modifier = Modifier
                             .clickable {
-                                if (store.screenTimeConnected && store.hardMode) {
-                                    state.blockedByHardMode()
+                                if (usageGranted) {
+                                    UsageAccessHelper.openUsageAccessSettings(context)
                                 } else {
-                                    state.updateStore { it.copy(screenTimeConnected = !it.screenTimeConnected) }
+                                    showUsageDisclosure = true
                                 }
                             }
                             .padding(6.dp)
@@ -167,7 +209,7 @@ fun SettingsPage(
 
                 SettingToggle(
                     title = "Shield my apps",
-                    subtitle = "Open blocked apps only through CalmFeed's calm feed.",
+                    subtitle = "Open guarded apps through CalmFeed's clean feed.",
                     checked = store.shieldOn,
                     onCheckedChange = { state.setShield(it) }
                 )
@@ -190,7 +232,7 @@ fun SettingsPage(
                 )
                 SettingToggle(
                     title = "Swipe between apps",
-                    subtitle = "Swipe left and right to switch feeds.",
+                    subtitle = "Swipe left and right to switch tabs.",
                     checked = store.swipeMode,
                     onCheckedChange = { on -> state.updateStore { it.copy(swipeMode = on) } }
                 )
@@ -203,6 +245,13 @@ fun SettingsPage(
             // Reminders
             CalmCard {
                 SectionLabel("REMINDERS")
+                SettingsActionRow(
+                    title = "Device notifications",
+                    value = if (notificationsOn) "Allowed" else "Off"
+                ) {
+                    NotificationHelper.openNotificationSettings(context)
+                }
+                HorizontalDivider(color = CalmTheme.colors.cardAlt)
                 SettingToggle(
                     title = "Gentle nudges",
                     subtitle = "A note when you've been unblocked for a while.",
@@ -221,38 +270,58 @@ fun SettingsPage(
                     checked = store.notifyBedtime,
                     onCheckedChange = { on -> state.updateStore { it.copy(notifyBedtime = on) } }
                 )
-                Text(
-                    text = "Reminders appear in your CalmFeed inbox in this preview.",
-                    style = CalmTheme.body(11.sp),
-                    color = CalmTheme.colors.muted
-                )
             }
 
-            // Account
+            // Account & Legal
             CalmCard {
                 SectionLabel("ACCOUNT")
-                SettingsActionRow("Plan", if (store.isPro) "Plus (simulated)" else "Free") {
-                    val nextPro = !store.isPro
-                    state.updateStore { it.copy(isPro = nextPro) }
-                    state.showAlert(
-                        if (nextPro) "Plus turned on" else "Back to Free",
-                        "Purchases are simulated here. No money changes hands."
-                    )
+                SettingsActionRow("Plan", if (store.isPro) "CalmFeed Pro" else "Free") {
+                    if (store.isPro) {
+                        billingManager?.openManageSubscriptions(context)
+                    } else {
+                        showPaywall = true
+                    }
                 }
                 SettingsActionRow("Restore purchases", null) {
-                    state.showAlert("Nothing to restore", "Purchases are simulated in this preview.")
+                    val manager = billingManager
+                    if (manager == null) {
+                        state.showAlert(
+                            "Google Play unavailable",
+                            "Google Play Billing isn't available on this device."
+                        )
+                    } else {
+                        manager.restorePurchases { _, message ->
+                            state.showAlert("Restore purchases", message)
+                        }
+                    }
                 }
                 SettingsActionRow("Questions and answers", null) {
                     state.showAlert(
                         "Quick answers",
-                        "CalmFeed shows your feeds without ads, suggested posts or short videos. Limits, sleep and focus lock the apps you pick. Hard Mode stops you from loosening them in a weak moment."
+                        "CalmFeed opens your feeds with filters for ads, suggested posts, and short videos. Limits, sleep schedules, and focus sessions stay private on your device. Hard Mode prevents loosening your rules in a weak moment."
                     )
                 }
                 SettingsActionRow("Send feedback", null) {
-                    state.showAlert("Thanks!", "Feedback would open an email here. It's not sent in this preview.")
+                    val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                        data = Uri.parse("mailto:support@calmfeed.app?subject=CalmFeed%20Android%20Feedback")
+                    }
+                    runCatching { context.startActivity(mailIntent) }.onFailure {
+                        state.showAlert("Contact support", "Email us anytime at support@calmfeed.app.")
+                    }
                 }
                 SettingsActionRow("Sign out of feeds", null) {
-                    state.showAlert("Signed out", "Feed logins are simulated, so there was nothing real to sign out of.")
+                    CleanFeedWebStore.clearAllSessions()
+                    state.showAlert(
+                        "Signed out",
+                        "All web cookies and feed sessions have been cleared from this device."
+                    )
+                }
+                HorizontalDivider(color = CalmTheme.colors.cardAlt)
+                SettingsActionRow("Privacy Policy", null) {
+                    activeLegalDoc = LegalDoc.PRIVACY
+                }
+                SettingsActionRow("Terms of Service", null) {
+                    activeLegalDoc = LegalDoc.TERMS
                 }
             }
 
@@ -276,13 +345,72 @@ fun SettingsPage(
             }
 
             Text(
-                text = "CalmFeed preview · sign-in, system app blocking and purchases are simulated on this phone only.",
+                text = "CalmFeed v${BuildConfig.VERSION_NAME} · Your schedules, limits, and scores stay on this device.",
                 style = CalmTheme.body(11.sp),
                 color = CalmTheme.colors.muted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+
+    if (showUsageDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showUsageDisclosure = false },
+            title = { Text("Optional Usage Access", style = CalmTheme.head()) },
+            text = {
+                Text(
+                    "CalmFeed can optionally read Android Usage Access solely on your device to help track time spent in your chosen social apps. Usage information is never collected, shared, or sent off your phone.",
+                    style = CalmTheme.body()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showUsageDisclosure = false
+                    UsageAccessHelper.openUsageAccessSettings(context)
+                }) { Text("Open Android Settings", color = CalmTheme.colors.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUsageDisclosure = false }) { Text("Not now") }
+            }
+        )
+    }
+
+    if (showPaywall) {
+        Dialog(
+            onDismissRequest = { showPaywall = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(CalmTheme.colors.background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        text = "Close",
+                        style = CalmTheme.head(15.sp),
+                        color = CalmTheme.colors.accent,
+                        modifier = Modifier.clickable { showPaywall = false }.padding(6.dp)
+                    )
+                }
+                PaywallPage(state = state, onNext = { showPaywall = false })
+            }
+        }
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(doc = doc, onDismiss = { activeLegalDoc = null })
     }
 
     if (confirmSetup) {
@@ -307,10 +435,11 @@ fun SettingsPage(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Erase everything?", style = CalmTheme.head()) },
-            text = { Text("Your setup, limits, history and badges will be removed from this phone.", style = CalmTheme.body()) },
+            text = { Text("Your setup, limits, history, badges, and web sessions will be removed from this phone.", style = CalmTheme.body()) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
+                    CleanFeedWebStore.clearAllSessions()
                     state.clearAll()
                     onDismiss()
                 }) { Text("Erase all data", color = CalmTheme.colors.bad) }

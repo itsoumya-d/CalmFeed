@@ -385,7 +385,7 @@ fun LockBanner(state: AppState, reason: String) {
 }
 
 /**
- * Simulated system shield overlay displayed when opening a blocked app.
+ * Calm shield overlay displayed when opening a guarded app.
  */
 @Composable
 fun ShieldOverlay(state: AppState, platform: Platform) {
@@ -478,9 +478,10 @@ fun ShieldOverlay(state: AppState, platform: Platform) {
                         if (CalmFeedEngine.postModeActive(updated, currentNow)) {
                             val mins = CalmFeedEngine.postModeLeftSeconds(updated, currentNow) / 60
                             state.showShield(null)
+                            state.openFeed(platform)
                             state.showAlert(
-                                "${platform.displayName} is unlocked",
-                                "You have $mins minutes to post. It locks again by itself. (Simulated: the real app isn't opened.)"
+                                "Post Mode active",
+                                "You have $mins minutes for ${platform.displayName}. Your shield returns automatically when the timer ends."
                             )
                         }
                     }
@@ -492,9 +493,9 @@ fun ShieldOverlay(state: AppState, platform: Platform) {
                 onClick = { state.showShield(null) }
             )
             Text(
-                text = "Simulated: with Android Usage Access, this shield appears over the app itself.",
+                text = "Open the distraction-free feed above, or start a timed Post Mode window.",
                 style = CalmTheme.body(12.sp),
-                color = Color.White.copy(alpha = 0.5f),
+                color = Color.White.copy(alpha = 0.55f),
                 textAlign = TextAlign.Center
             )
         }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Every first-run screen, in the order we inferred from the original's text.
+/// First-run onboarding steps.
 enum OBStep: Int, CaseIterable {
     case splash, story1, story2, story3, story4, story5
     case evidence1, evidence2, evidence3, quotes, solution
@@ -172,6 +172,8 @@ struct OBTitle: View {
 struct SplashPage: View {
     let next: () -> Void
     @State private var show = false
+    @State private var legalDoc: LegalDoc? = nil
+
     var body: some View {
         VStack(spacing: 22) {
             Spacer()
@@ -187,10 +189,16 @@ struct SplashPage: View {
             Spacer()
             Button("Get started", action: next).buttonStyle(PrimaryButton(color: .white.opacity(0.18)))
                 .padding(.horizontal, 24)
-            Text("By continuing you agree to the terms and privacy policy.")
-                .font(Theme.body(12)).foregroundStyle(.white.opacity(0.5)).padding(.bottom, 12)
+            HStack(spacing: 6) {
+                Text("By continuing you agree to our")
+                Button("Terms") { legalDoc = .terms }.underline()
+                Text("and")
+                Button("Privacy Policy") { legalDoc = .privacy }.underline()
+            }
+            .font(Theme.body(12)).foregroundStyle(.white.opacity(0.65)).padding(.bottom, 12)
         }
         .onAppear { withAnimation(.spring(response: 0.9, dampingFraction: 0.6)) { show = true } }
+        .sheet(item: $legalDoc) { doc in LegalDocumentSheet(doc: doc) }
     }
 }
 

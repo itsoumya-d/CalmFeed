@@ -174,6 +174,57 @@ enum class Platform(
         )
     );
 
+    fun webUrl(tab: Int): String = when (this) {
+        INSTAGRAM -> when (tab) {
+            1 -> "https://www.instagram.com/explore/search/"
+            2 -> "https://www.instagram.com/direct/inbox/"
+            else -> "https://www.instagram.com/?variant=following"
+        }
+        TIKTOK -> when (tab) {
+            1 -> "https://www.tiktok.com/search"
+            2 -> "https://www.tiktok.com/messages"
+            else -> "https://www.tiktok.com/following"
+        }
+        YOUTUBE -> when (tab) {
+            1 -> "https://m.youtube.com/results?search_query="
+            2 -> "https://m.youtube.com/feed/subscriptions"
+            else -> "https://m.youtube.com/feed/subscriptions"
+        }
+        FACEBOOK -> when (tab) {
+            1 -> "https://m.facebook.com/search/"
+            2 -> "https://m.facebook.com/messages/"
+            else -> "https://m.facebook.com/?sk=h_chr"
+        }
+        X -> when (tab) {
+            1 -> "https://x.com/search"
+            2 -> "https://x.com/messages"
+            else -> "https://x.com/home"
+        }
+        SNAPCHAT -> "https://web.snapchat.com/"
+        REDDIT -> when (tab) {
+            1 -> "https://www.reddit.com/search/"
+            2 -> "https://www.reddit.com/message/inbox/"
+            else -> "https://www.reddit.com/"
+        }
+        LINKEDIN -> when (tab) {
+            1 -> "https://www.linkedin.com/search/results/all/"
+            2 -> "https://www.linkedin.com/messaging/"
+            else -> "https://www.linkedin.com/feed/"
+        }
+    }
+
+    val allowedHosts: List<String>
+        get() = when (this) {
+            INSTAGRAM -> listOf("instagram.com", "facebook.com")
+            TIKTOK -> listOf("tiktok.com")
+            YOUTUBE -> listOf("youtube.com", "youtu.be", "accounts.google.com")
+            FACEBOOK -> listOf("facebook.com", "messenger.com")
+            X -> listOf("x.com", "twitter.com")
+            SNAPCHAT -> listOf("snapchat.com", "accounts.snapchat.com")
+            REDDIT -> listOf("reddit.com")
+            LINKEDIN -> listOf("linkedin.com")
+        }
+
     companion object {
         val defaultToggleRawValues: Map<Platform, List<String>> = entries.associateWith { platform ->
             platform.toggles.filter { it in FeedToggle.defaults }.map { it.rawValue }
@@ -386,6 +437,8 @@ data class Store(
     val history: List<DayRecord> = emptyList(),
     val protectedSeconds: Int = 0,
     val friendsJoined: Int = 0,
+    val inviteCode: String = "",
+    val redeemedReferralCodes: List<String> = emptyList(),
     val weeklyHabit: String = "",
 
     // Family
@@ -398,4 +451,11 @@ data class Store(
     val notifyRecap: Boolean = true,
     val notifyBedtime: Boolean = true,
     val inbox: List<InboxNote> = emptyList()
-)
+) {
+    val primaryGoal: String
+        get() {
+            goals.firstOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+            customGoal.trim().takeIf { it.isNotEmpty() }?.let { return it }
+            return "what matters"
+        }
+}

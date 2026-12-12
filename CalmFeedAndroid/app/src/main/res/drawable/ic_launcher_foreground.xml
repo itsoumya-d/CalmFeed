@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- CalmFeed shield silhouette -->
+    <path
+        android:fillColor="#F4F6F1"
+        android:pathData="M54,22 L78,31 L78,52 C78,68 67.5,80.5 54,86 C40.5,80.5 30,68 30,52 L30,31 Z" />
+    <!-- Inner deep sage shield -->
+    <path
+        android:fillColor="#266857"
+        android:pathData="M54,28.5 L72,35.2 L72,51.5 C72,64.2 64.1,74.2 54,78.8 C43.9,74.2 36,64.2 36,51.5 L36,35.2 Z" />
+    <!-- Botanical leaf inside shield -->
+    <path
+        android:fillColor="#A7E8CC"
+        android:pathData="M65,41 C53,41 44,49 44,61 C44,64 44.6,66.5 45.6,68.2 C48.2,69.3 50.9,69.8 53.8,69.8 C64.2,69.8 68,60.5 68,48 C68,45.2 66.8,42.5 65,41 Z" />
+    <path
+        android:strokeColor="#266857"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M45.5,67.5 L61.5,47.5" />
+</vector>

@@ -50,6 +50,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +67,7 @@ import app.craftanything.calmfeed.ui.theme.CalmTheme
 import app.craftanything.calmfeed.ui.theme.GhostButton
 import app.craftanything.calmfeed.ui.theme.PrimaryButton
 import app.craftanything.calmfeed.ui.theme.SectionLabel
+import app.craftanything.calmfeed.widget.CalmFeedWidgetProvider
 
 enum class WidgetKind(val title: String, val blurb: String, val isWide: Boolean) {
     RING(
@@ -287,7 +291,12 @@ fun WidgetShowcasePage(
 ) {
     val store by state.store.collectAsState()
     val now by state.now.collectAsState()
+    val context = LocalContext.current
     val facts = remember(store, now) { CalmFeedEngine.widgetFacts(store, now) }
+    val widgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+    val canPinWidget = remember(widgetManager) {
+        runCatching { widgetManager.isRequestPinAppWidgetSupported }.getOrDefault(false)
+    }
 
     var pick by remember { mutableStateOf(WidgetKind.FILTERS) }
     var step by remember { mutableIntStateOf(-1) }
@@ -296,14 +305,28 @@ fun WidgetShowcasePage(
         Icons.Rounded.TouchApp to "Touch and hold an empty spot on your Home Screen.",
         Icons.Rounded.AddCircle to "Tap Widgets at the bottom of the screen.",
         Icons.Rounded.Search to "Search for CalmFeed.",
-        Icons.Rounded.Apps to "Drag the ${pick.title} widget onto your Home Screen."
+        Icons.Rounded.Apps to "Drag the CalmFeed widget onto your Home Screen."
     )
 
     OBPage(
         footer = {
             if (step < 0) {
-                PrimaryButton("Show me how", onClick = { step = 0 })
-                GhostButton("Maybe later", onClick = onNext)
+                if (canPinWidget) {
+                    PrimaryButton("Add widget to Home Screen", onClick = {
+                        val provider = ComponentName(context, CalmFeedWidgetProvider::class.java)
+                        val requested = runCatching {
+                            widgetManager.requestPinAppWidget(provider, null, null)
+                        }.getOrDefault(false)
+                        if (!requested) {
+                            step = 0
+                        }
+                    })
+                    GhostButton("Show manual steps", onClick = { step = 0 })
+                    GhostButton("Continue", onClick = onNext)
+                } else {
+                    PrimaryButton("Show me how", onClick = { step = 0 })
+                    GhostButton("Maybe later", onClick = onNext)
+                }
             } else {
                 PrimaryButton(
                     text = if (step < steps.lastIndex) "Next step" else finishLabel,
@@ -311,12 +334,12 @@ fun WidgetShowcasePage(
                         if (step < steps.lastIndex) step += 1 else onNext()
                     }
                 )
-                GhostButton("Back to the widgets", onClick = { step = -1 })
+                GhostButton("Back to widgets", onClick = { step = -1 })
             }
         }
     ) {
         if (step < 0) {
-            OBTitle("Keep it on your Home Screen.", "A glance before you open anything. Tap a widget to see what it does.")
+            OBTitle("Keep it on your Home Screen.", "A live CalmFeed widget updates with your score, active filters, and bedtime.")
             MockHomeScreen(facts = facts, pick = pick, onPick = { pick = it })
             CalmCard {
                 Row(
@@ -329,11 +352,6 @@ fun WidgetShowcasePage(
                 }
                 Text(pick.blurb, style = CalmTheme.body(14.sp), color = CalmTheme.colors.muted)
             }
-            Text(
-                text = "Preview: these widgets are drawn inside CalmFeed. A real AppWidgetProvider isn't part of this preview.",
-                style = CalmTheme.body(11.sp),
-                color = CalmTheme.colors.muted
-            )
         } else {
             OBTitle("Add the ${pick.title} widget.", "Four quick steps on your Home Screen.")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

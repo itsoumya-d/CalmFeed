@@ -1,13 +1,26 @@
 import SwiftUI
+import UserNotifications
+import UIKit
 
-/// Settings: Hard Mode, Screen Time, display, notifications, account and the turn-off hold.
+/// Settings: Hard Mode, system permissions, display, notifications, subscriptions, legal, and reset controls.
 struct SettingsPage: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var storeKit: StoreKitManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var confirmReset = false
     @State private var confirmSetup = false
     @State private var showHardOff = false
     @State private var showDeactivate = false
+    @State private var showPaywall = false
+    @State private var legalDoc: LegalDoc? = nil
+    @State private var notifStatus: UNAuthorizationStatus = .notDetermined
+
+    private var appVersion: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "v\(v) (\(b))"
+    }
 
     var body: some View {
         NavigationStack {
@@ -19,8 +32,9 @@ struct SettingsPage: View {
                     WidgetsSettingsCard()
                     notifyCard
                     accountCard
+                    legalCard
                     dangerCard
-                    Text("CalmFeed preview · sign-in, Screen Time blocking and purchases are simulated on this phone only.")
+                    Text("CalmFeed \(appVersion) · Your schedules and limits stay on this device.")
                         .font(Theme.body(11)).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
                         .multilineTextAlignment(.center)
@@ -32,8 +46,13 @@ struct SettingsPage: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .task { notifStatus = await NotificationService.shared.authorizationStatus() }
             .confirmationDialog("Erase everything?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Erase all data", role: .destructive) { state.clearAll(); dismiss() }
+                Button("Erase all data", role: .destructive) {
+                    Task { await CleanFeedWebStore.clearAllSessions() }
+                    state.clearAll()
+                    dismiss()
+                }
             } message: { Text("Your setup, limits, history and badges will be removed from this phone.") }
             .confirmationDialog("Set up again?", isPresented: $confirmSetup, titleVisibility: .visible) {
                 Button("Start setup") { state.setUpAgain(); dismiss() }
@@ -57,6 +76,22 @@ struct SettingsPage: View {
                 }
                 .presentationDetents([.medium])
             }
+            .sheet(isPresented: $showPaywall) {
+                NavigationStack {
+                    PaywallPage(next: { showPaywall = false }, isModal: true)
+                        .environmentObject(state)
+                        .environmentObject(storeKit)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close") { showPaywall = false }
+                            }
+                        }
+                }
+            }
+            .sheet(item: $legalDoc) { doc in
+                LegalDocumentSheet(doc: doc)
+            }
+            .modifier(StateAlert())
         }
     }
 
@@ -90,24 +125,21 @@ struct SettingsPage: View {
             Divider()
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Screen Time").font(Theme.body(16)).foregroundStyle(Theme.ink)
-                    Text(state.store.screenTimeConnected ? "Connected (simulated)" : "Not connected")
-                        .font(Theme.body(13))
-                        .foregroundStyle(state.store.screenTimeConnected ? Theme.good : Theme.warn)
+                    Text("iOS Settings & Screen Time").font(Theme.body(16)).foregroundStyle(Theme.ink)
+                    Text("Pair CalmFeed with iOS Screen Time & App Limits in System Settings.")
+                        .font(Theme.body(12)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Button(state.store.screenTimeConnected ? "Disconnect" : "Connect") {
-                    if state.store.screenTimeConnected && state.store.hardMode {
-                        state.blockedByHardMode()
-                    } else {
-                        state.store.screenTimeConnected.toggle()
+                Button("Open") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        openURL(url)
                     }
                 }
                 .font(Theme.head(15))
             }
-            SettingToggle(title: "Shield my apps", sub: "Open blocked apps only through CalmFeed's calm feed.",
+            SettingToggle(title: "Shield my apps", sub: "Show the CalmFeed shield before opening protected platforms.",
                           isOn: Binding(get: { state.store.shieldOn }, set: { state.setShield($0) }))
-            SettingToggle(title: "Timer on screen", sub: "Show a small clock while you scroll.",
+            SettingToggle(title: "Timer on screen", sub: "Show a small clock while you browse clean feeds.",
                           isOn: $state.store.timerOverlay)
         }
     }
@@ -118,7 +150,7 @@ struct SettingsPage: View {
         Card {
             SectionLabel(text: "DISPLAY")
             SettingToggle(title: "Larger text", sub: "Bigger posts and captions in feeds.", isOn: $state.store.largerText)
-            SettingToggle(title: "Swipe between apps", sub: "Swipe left and right to switch feeds.", isOn: $state.store.swipeMode)
+            SettingToggle(title: "Swipe between apps", sub: "Swipe left and right to switch tabs.", isOn: $state.store.swipeMode)
         }
     }
 
@@ -127,11 +159,47 @@ struct SettingsPage: View {
     private var notifyCard: some View {
         Card {
             SectionLabel(text: "REMINDERS")
-            SettingToggle(title: "Gentle nudges", sub: "A note when you've been unblocked for a while.", isOn: $state.store.notifyNags)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Device notifications").font(Theme.body(16)).foregroundStyle(Theme.ink)
+                    Text(notifLabel).font(Theme.body(12))
+                        .foregroundStyle(notifAuthorized ? Theme.good : Theme.warn)
+                }
+                Spacer()
+                if !notifAuthorized {
+                    Button(notifStatus == .denied ? "Settings" : "Enable") {
+                        if notifStatus == .denied {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        } else {
+                            Task {
+                                let granted = await NotificationService.shared.requestAuthorization()
+                                notifStatus = await NotificationService.shared.authorizationStatus()
+                                if granted {
+                                    state.store.screenTimeConnected = true
+                                    NotificationService.shared.syncSchedules(for: state.store)
+                                }
+                            }
+                        }
+                    }
+                    .font(Theme.head(15))
+                }
+            }
+            Divider()
+            SettingToggle(title: "Gentle nudges", sub: "A reminder when your shield has been off for a while.", isOn: $state.store.notifyNags)
             SettingToggle(title: "Weekly recap", sub: "Your week in one card, every Sunday.", isOn: $state.store.notifyRecap)
             SettingToggle(title: "Bedtime reminder", sub: "A heads-up when wind-down starts.", isOn: $state.store.notifyBedtime)
-            Text("Reminders appear in your CalmFeed inbox in this preview.")
-                .font(Theme.body(11)).foregroundStyle(Theme.muted)
+        }
+    }
+
+    private var notifAuthorized: Bool {
+        notifStatus == .authorized || notifStatus == .provisional
+    }
+
+    private var notifLabel: String {
+        switch notifStatus {
+        case .authorized, .provisional: return "Enabled for sleep, focus & nudges"
+        case .denied: return "Off in iOS Settings"
+        default: return "Not enabled yet"
         }
     }
 
@@ -139,25 +207,57 @@ struct SettingsPage: View {
 
     private var accountCard: some View {
         Card {
-            SectionLabel(text: "ACCOUNT")
-            row("Plan", value: state.store.isPro ? "Plus (simulated)" : "Free") {
-                state.store.isPro.toggle()
-                state.alert = AlertItem(title: state.store.isPro ? "Plus turned on" : "Back to Free",
-                                        message: "Purchases are simulated here. No money changes hands.")
+            SectionLabel(text: "SUBSCRIPTION & SUPPORT")
+            row("Plan", value: state.store.isPro ? "CalmFeed Pro" : "Free") {
+                if state.store.isPro {
+                    Task { await storeKit.openManageSubscriptions() }
+                } else {
+                    showPaywall = true
+                }
+            }
+            if state.store.isPro {
+                row("Manage subscription", value: nil) {
+                    Task { await storeKit.openManageSubscriptions() }
+                }
             }
             row("Restore purchases", value: nil) {
-                state.alert = AlertItem(title: "Nothing to restore", message: "Purchases are simulated in this preview.")
+                Task {
+                    let msg = await storeKit.restorePurchases()
+                    state.syncProEntitlement(storeKit.isPro)
+                    state.alert = AlertItem(title: "Restore purchases", message: msg)
+                }
             }
             row("Questions and answers", value: nil) {
-                state.alert = AlertItem(title: "Quick answers",
-                                        message: "CalmFeed shows your feeds without ads, suggested posts or short videos. Limits, sleep and focus lock the apps you pick. Hard Mode stops you from loosening them in a weak moment.")
+                state.alert = AlertItem(title: "How CalmFeed works",
+                                        message: "CalmFeed opens your feeds in a distraction-free browser with short-form video filters, daily allowances, sleep wind-downs, focus timers, and Hard Mode.")
             }
             row("Send feedback", value: nil) {
-                state.alert = AlertItem(title: "Thanks!", message: "Feedback would open an email here. It's not sent in this preview.")
+                if let url = URL(string: "mailto:support@calmfeed.app?subject=CalmFeed%20iOS%20Feedback") {
+                    openURL(url) { accepted in
+                        if !accepted {
+                            state.alert = AlertItem(title: "Contact support",
+                                                    message: "Email us anytime at support@calmfeed.app.")
+                        }
+                    }
+                }
             }
             row("Sign out of feeds", value: nil) {
-                state.alert = AlertItem(title: "Signed out", message: "Feed logins are simulated, so there was nothing real to sign out of.")
+                Task {
+                    await CleanFeedWebStore.clearAllSessions()
+                    state.alert = AlertItem(title: "Signed out of feeds",
+                                            message: "All cookies and web sessions in CalmFeed's browser have been cleared.")
+                }
             }
+        }
+    }
+
+    // MARK: Legal
+
+    private var legalCard: some View {
+        Card {
+            SectionLabel(text: "LEGAL & PRIVACY")
+            row("Privacy Policy", value: nil) { legalDoc = .privacy }
+            row("Terms of Service", value: nil) { legalDoc = .terms }
         }
     }
 

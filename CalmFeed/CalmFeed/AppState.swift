@@ -13,7 +13,7 @@ enum SleepPhase { case none, windDown, asleep, morning }
 final class AppState: ObservableObject {
     static let saveKey = "calmfeed.store.v1"
 
-    // Values taken from the original (see MECHANICS.md).
+    // Default protection parameters.
     static let hardModeBreaks = 2
     static let hardModeBreakMinutes = 5
     static let earliestWake = 6 * 60
@@ -47,13 +47,18 @@ final class AppState: ObservableObject {
         } else {
             store = Store()
         }
+        if (store.inviteCode ?? "").isEmpty {
+            store.inviteCode = Self.makeCode()
+        }
+        #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("--fresh") { store = Store() }
+        if args.contains("--fresh") { store = Store(); store.inviteCode = Self.makeCode() }
         if args.contains("--skip-setup") { store.onboarded = true }
         if args.contains("--tour") { store.onboarded = true; store.tutorialStep = 1 }
         if let i = args.firstIndex(of: "--step"), i + 1 < args.count, let n = Int(args[i + 1]) {
             store.onboarded = false; store.onboardingStep = n
         }
+        #endif
         rollDay()
         lastPublishedMinute = Self.minuteOfDay(for: now)
 
@@ -63,6 +68,7 @@ final class AppState: ObservableObject {
             .debounce(for: .milliseconds(300), scheduler: Self.saveQueue)
             .sink { snapshot in
                 Self.persist(snapshot)
+                NotificationService.shared.syncSchedules(for: snapshot)
             }
 
         timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -449,9 +455,49 @@ final class AppState: ObservableObject {
         saveNow()
     }
 
+    func syncProEntitlement(_ active: Bool) {
+        if store.isPro != active {
+            store.isPro = active
+        }
+    }
+
+    var activeInviteCode: String {
+        if let code = store.inviteCode, !code.isEmpty { return code }
+        let fresh = Self.makeCode()
+        store.inviteCode = fresh
+        return fresh
+    }
+
+    /// Validates and records a 6-character friend invite code locally.
+    @discardableResult
+    func redeemReferralCode(_ raw: String) -> Bool {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard code.count == 6, code.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else {
+            alert = AlertItem(title: "Invalid code", message: "Enter a 6-character invite code from a friend.")
+            return false
+        }
+        if code == activeInviteCode {
+            alert = AlertItem(title: "That's your own code", message: "Share your code with a friend, or enter theirs here.")
+            return false
+        }
+        var used = store.redeemedReferralCodes ?? []
+        if used.contains(code) {
+            alert = AlertItem(title: "Already redeemed", message: "Code \(code) has already been recorded.")
+            return false
+        }
+        used.append(code)
+        store.redeemedReferralCodes = used
+        store.friendsJoined += 1
+        note("Friend connected", "Recorded invite code \(code). Friends connected: \(store.friendsJoined).")
+        alert = AlertItem(title: "Friend added", message: "Invite code \(code) has been recorded toward your friend badges.")
+        return true
+    }
+
     func clearAll() {
         store = Store()
         store.dayKey = Self.key(for: now)
+        store.inviteCode = Self.makeCode()
+        NotificationService.shared.cancelAll()
         saveNow()
     }
 
@@ -464,6 +510,7 @@ final class AppState: ObservableObject {
         store.focusUntil = nil
         store.downtimeUntil = nil
         deduct("Turned CalmFeed off", 20)
+        NotificationService.shared.syncSchedules(for: store)
         saveNow()
     }
 

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">CalmFeed</string>
+    <string name="widget_description">See your daily Locked-In score, active clean-feed filters, and bedtime status at a glance.</string>
 </resources>

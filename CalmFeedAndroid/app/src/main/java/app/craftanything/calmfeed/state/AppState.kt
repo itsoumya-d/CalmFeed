@@ -17,8 +17,10 @@ import app.craftanything.calmfeed.model.IconStyle
 import app.craftanything.calmfeed.model.InboxNote
 import app.craftanything.calmfeed.model.Platform
 import app.craftanything.calmfeed.model.Store
+import app.craftanything.calmfeed.services.NotificationHelper
 import app.craftanything.calmfeed.ui.theme.formatShortTime
 import app.craftanything.calmfeed.ui.theme.timeString
+import app.craftanything.calmfeed.widget.CalmFeedWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -77,7 +79,10 @@ interface StorePersistence {
     fun saveIconStyle(style: IconStyle)
 }
 
-class SharedPrefsPersistence(context: Context) : StorePersistence {
+class SharedPrefsPersistence(
+    context: Context,
+    private val onStoreSaved: ((Store) -> Unit)? = null
+) : StorePersistence {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -94,6 +99,7 @@ class SharedPrefsPersistence(context: Context) : StorePersistence {
     override fun saveStore(store: Store) {
         val raw = runCatching { json.encodeToString(store) }.getOrNull() ?: return
         prefs.edit().putString(AppState.SAVE_KEY, raw).apply()
+        onStoreSaved?.invoke(store)
     }
 
     override fun loadAppearance(): AppearanceChoice =
@@ -375,7 +381,8 @@ class AppState(
     private val persistence: StorePersistence,
     launchFlags: LaunchFlags = LaunchFlags(),
     private val clock: () -> Long = { System.currentTimeMillis() },
-    startTicker: Boolean = true
+    startTicker: Boolean = true,
+    private val onNotify: ((String, String) -> Unit)? = null
 ) : ViewModel() {
 
     private val _store: MutableStateFlow<Store>
@@ -414,6 +421,9 @@ class AppState(
         if (launchFlags.tour) initial = initial.copy(onboarded = true, tutorialStep = 1)
         if (launchFlags.step != null) {
             initial = initial.copy(onboarded = false, onboardingStep = launchFlags.step)
+        }
+        if (initial.inviteCode.isEmpty()) {
+            initial = initial.copy(inviteCode = CalmFeedEngine.makeCode())
         }
         initial = CalmFeedEngine.rollDay(initial, _now.value)
         _store = MutableStateFlow(initial)
@@ -525,6 +535,7 @@ class AppState(
             _now.value = nowMillis
             _store.update { it.copy(focusUntilMillis = null, focusStartMillis = null) }
             note("Focus done", "Nice work. Your focus session is over.")
+            onNotify?.invoke("Focus done", "Nice work. Your focus session is over.")
             showAlert("Focus done", "You stayed with it. Your apps are back to normal.")
         }
 
@@ -533,6 +544,7 @@ class AppState(
             _now.value = nowMillis
             _store.update { it.copy(downtimeUntilMillis = null) }
             note("Downtime over", "Downtime has ended.")
+            onNotify?.invoke("Downtime over", "Downtime has ended.")
         }
 
         val feed = _activeFeed.value
@@ -655,6 +667,7 @@ class AppState(
                     else -> "A full day unblocked. Ready to start fresh?"
                 }
                 note("Still unblocked", text)
+                onNotify?.invoke("Still unblocked", text)
             }
         }
     }
@@ -702,6 +715,7 @@ class AppState(
         _store.update { it.copy(postModeApp = null, postModeUntilMillis = null) }
         if (app != null && timeUp) {
             note("Time's up", "${app.displayName} is locked again. Hope the post went well.")
+            onNotify?.invoke("Time's up", "${app.displayName} is locked again.")
             showAlert("Time's up", "${app.displayName} is locked again.")
         }
     }
@@ -857,11 +871,44 @@ class AppState(
         saveNow()
     }
 
+    fun activeInviteCode(): String {
+        val current = _store.value.inviteCode
+        if (current.isNotEmpty()) return current
+        val generated = CalmFeedEngine.makeCode()
+        _store.update { it.copy(inviteCode = generated) }
+        return generated
+    }
+
+    fun redeemReferralCode(raw: String): Boolean {
+        val cleaned = raw.trim().uppercase()
+        if (cleaned.length != 6 || !cleaned.all { it.isLetterOrDigit() }) return false
+        val current = _store.value
+        if (cleaned == current.inviteCode || cleaned in current.redeemedReferralCodes) return false
+        val nextCount = current.friendsJoined + 1
+        _store.update {
+            it.copy(
+                friendsJoined = nextCount,
+                redeemedReferralCodes = it.redeemedReferralCodes + cleaned
+            )
+        }
+        note("Friend code redeemed", "Connected with code $cleaned. Friends connected: $nextCount.")
+        saveNow()
+        return true
+    }
+
+    fun syncProEntitlement(active: Boolean) {
+        if (_store.value.isPro != active) {
+            _store.update { it.copy(isPro = active) }
+            saveNow()
+        }
+    }
+
     fun clearAll() {
         val nowMillis = clock()
         _store.value = Store(
             setupDateMillis = nowMillis,
-            dayKey = CalmFeedEngine.dayKey(nowMillis)
+            dayKey = CalmFeedEngine.dayKey(nowMillis),
+            inviteCode = CalmFeedEngine.makeCode()
         )
         saveNow()
     }
@@ -890,7 +937,14 @@ class AppState(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return AppState(SharedPrefsPersistence(context), launchFlags) as T
+                    val appContext = context.applicationContext
+                    return AppState(
+                        persistence = SharedPrefsPersistence(appContext) {
+                            CalmFeedWidgetProvider.requestUpdate(appContext)
+                        },
+                        launchFlags = launchFlags,
+                        onNotify = { title, body -> NotificationHelper.post(appContext, title, body) }
+                    ) as T
                 }
             }
     }
